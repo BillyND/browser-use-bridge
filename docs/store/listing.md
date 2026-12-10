@@ -25,6 +25,7 @@ Privacy policy URL: `https://chrome-mcp-agent.chrome-mcp-agent.workers.dev/priva
 > • Fill whole forms, choose options, upload files, save pages as PDF, take screenshots
 > • Work on canvas apps such as Google Sheets by clicking at coordinates
 > • Run several agents side by side, each in its own tab group
+> • Debug a page like DevTools: network requests, console errors, applied CSS, and simulated failed or slow API calls
 >
 > You stay in control:
 > • An on-page bar shows when the agent works, with a Stop button; Disconnect in the popup cuts access entirely
@@ -75,6 +76,7 @@ Paste each into the matching field of the "Privacy practices" tab.
 | `tabs` | List open tabs (title, URL) so the agent can pick the right one, and open, select and close tabs it needs. |
 | `tabGroups` | Each AI agent gets its own named Chrome tab group so the user can see which tabs an agent is using and several agents can work side by side. |
 | `contentSettings` | With full access a task must not stall on Chrome's own permission prompts. For the sites an AI agent opens, and only for settings still on "ask", Helmsman allows multiple downloads, clipboard and location, and blocks notifications, camera and microphone. A choice the user already made for a site is never changed. |
+| `identity`, `identity.email` (optional) | Not requested at install. Only if the user presses "Suggest from Google account" next to the profile label, Chrome asks once, and Helmsman reads the profile's Google email to propose a short label such as `namnq-tigren`. The email is used only to build that label, is not stored or sent anywhere, and the user can edit or ignore the result. |
 | `scripting` | Inject the extension's own bundled content script into pages and frames to read the accessibility tree, resolve element positions and draw the on-page agent bar and confirmation prompts. No remotely hosted code is injected. |
 | `storage` | `chrome.storage.local` keeps everything that must stay on the device: secrets vault, audit log, saved workflows, interface preferences and the connection state. |
 | `alarms` | Keeps the service worker's connection to the gateway alive, retries after disconnects and cleans up idle debugger sessions. |
@@ -120,7 +122,7 @@ No account or password is needed. Two ways to test; Local mode needs no external
 
 1. Install the extension and pin it. Click the icon, then **Connect**. The popup shows a connection code such as `K7QX2-MN4PD` and a green **Connected** dot.
 2. Copy the MCP URL from the popup (`https://chrome-mcp-agent.chrome-mcp-agent.workers.dev/mcp`). Any MCP client that supports remote OAuth servers can use it, for example ChatGPT (Settings, Apps & Connectors, Advanced, Developer mode, Create) or the MCP Inspector (`npx @modelcontextprotocol/inspector`, transport Streamable HTTP, OAuth).
-3. On the consent page that opens, paste the connection code and press **Allow**. The client now lists about 35 `browser_*` tools.
+3. On the consent page that opens, paste the connection code and press **Allow**. The client now lists about 38 `browser_*` tools.
 4. Call `browser_tabs` with `{"action":"list"}`, then `browser_navigate` to `https://example.com`, then `browser_snapshot`. A cursor and an "Agent is working" bar with a **Stop** button appear on the page.
 5. Try an action such as `browser_click` on a button labelled "Submit": it proceeds directly, while the visible Stop button remains available.
 6. Click **Disconnect** in the popup: the code is deleted and the client immediately loses access.

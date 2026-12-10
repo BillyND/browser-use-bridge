@@ -87,4 +87,9 @@ export const ko: Record<string, string> = {
   'Helmsman always runs with full access: the AI does everything without asking. Page text is labelled untrusted to resist prompt injection; secret values are masked in every result; the <b>Stop</b> button on the page ends what the AI is doing at once.': 'Helmsman은 항상 전체 액세스로 실행됩니다. AI는 묻지 않고 모든 작업을 수행합니다. 프롬프트 인젝션 방지를 위해 페이지 텍스트를 신뢰할 수 없음으로 표시하고, 비밀 값은 모든 결과에서 가립니다. 페이지의 <b>중지</b> 버튼으로 AI의 작업을 즉시 끝낼 수 있습니다.',
   'Kept in the browser\'s <code>chrome.storage.local</code> and never sent anywhere: the <b>secrets vault</b> (names and values you enter; the model sees only names, and values are masked in every tool result), the <b>audit log</b> (up to 2000 entries, with export and clear buttons), interface preferences and <b>saved workflows</b>.': '브라우저의 <code>chrome.storage.local</code>에 보관되며 어디에도 전송되지 않습니다: <b>비밀 정보 보관함</b>(입력한 이름과 값, 모델에는 이름만 표시되고 모든 도구 결과에서 값은 가려짐), <b>감사 로그</b>(최대 2000개, 내보내기 및 지우기 버튼 제공), 인터페이스 설정 및 <b>저장된 워크플로</b>입니다.',
   'The AI has full access to work on any site without asking. You can stop it at any time with the Stop button.': 'AI는 전체 액세스로 어떤 사이트에서든 묻지 않고 작업할 수 있습니다. 언제든지 중지 버튼으로 멈출 수 있습니다.',
+  'Continue': '계속',
+  'Chrome profile <b>{label}</b>': 'Chrome 프로필 <b>{label}</b>',
+  'This Chrome profile has no label. You can name it in the Helmsman popup.': '이 Chrome 프로필에는 라벨이 없습니다. Helmsman 팝업에서 이름을 지정할 수 있습니다.',
+  'A name chosen by that Chrome, not proof of identity. Continue only if it is the profile you mean.': '해당 Chrome이 스스로 정한 이름이며 신원 증명이 아닙니다. 의도한 프로필일 때만 계속하세요.',
+  'The short <b>profile label</b> you choose, if any, shown only on the consent page.': '직접 정한 짧은 <b>프로필 라벨</b>(있는 경우). 동의 페이지에만 표시됩니다.',
 };

@@ -8,6 +8,10 @@ import { Scheduler } from '../extension/src/background/tools/scheduler';
 import { signDeviceToken, verifyDeviceToken } from '../worker/src/device-token';
 import { newCode, normalizeCode } from '../worker/src/pairing';
 import { TOOLS, TOOL_BY_NAME } from '../shared/tools';
+import { checkCpuThrottling, checkExtraHeaders, mediaFeatures, parseGeolocation } from '../extension/src/background/tools/emulation-params';
+import { consoleDetail, consoleLine, consoleTypeFilter, framesOf, levelGroup, pageNewest, pushConsole, withoutStackLines, type ConsoleEntry } from '../extension/src/background/devtools-format';
+import { computedLines, describeElement, quadBox, ruleLines, sameBox, sourceLabel, type CssProp, type RuleView } from '../extension/src/background/css-format';
+import { base64Bytes, describeInitiator, formatHeaders, formatTiming, isTextMime, networkLine, parseSeq, statusMatcher, type NetworkEntry } from '../extension/src/background/devtools-format';
 
 const SECRET = 'unit-test-secret-0123456789abcdef0123';
 
@@ -393,5 +397,205 @@ describe('agentName', () => {
     expect(agentName('default')).toBe('AI');
     expect(agentName('  ')).toBe('AI');
     expect(agentName('a'.repeat(60))).toHaveLength(30);
+  });
+});
+
+describe('browser_emulate input checks', () => {
+  it('parses geolocation and rejects out-of-range values', () => {
+    expect(parseGeolocation('21.0285, 105.8542')).toEqual({ latitude: 21.0285, longitude: 105.8542 });
+    expect(parseGeolocation('-33.9,151.2')).toEqual({ latitude: -33.9, longitude: 151.2 });
+    expect(typeof parseGeolocation('91,0')).toBe('string');
+    expect(typeof parseGeolocation('0,181')).toBe('string');
+    expect(typeof parseGeolocation('somewhere')).toBe('string');
+  });
+
+  it('validates header maps', () => {
+    expect(checkExtraHeaders({})).toBeNull();
+    expect(checkExtraHeaders({ 'X-Test': 'a' })).toBeNull();
+    expect(checkExtraHeaders({ 'X-Test': 1 })).toContain('string');
+    expect(checkExtraHeaders({ 'bad name': 'a' })).toContain('Invalid header name');
+    expect(checkExtraHeaders(['x'])).toContain('object');
+    expect(checkExtraHeaders(Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`h${i}`, 'v'])))).toContain('at most');
+  });
+
+  it('validates CPU throttling', () => {
+    expect(checkCpuThrottling(4)).toBeNull();
+    expect(checkCpuThrottling(1)).toBeNull();
+    expect(checkCpuThrottling(0.5)).not.toBeNull();
+    expect(checkCpuThrottling(Infinity)).not.toBeNull();
+    expect(checkCpuThrottling('4')).not.toBeNull();
+  });
+
+  it('merges every media feature into one list so none is dropped', () => {
+    const list = mediaFeatures({ colorScheme: 'dark', reducedMotion: 'reduce' });
+    expect(list).toContainEqual({ name: 'prefers-color-scheme', value: 'dark' });
+    expect(list).toContainEqual({ name: 'prefers-reduced-motion', value: 'reduce' });
+    expect(list).toContainEqual({ name: 'forced-colors', value: '' });
+    expect(list).toHaveLength(4);
+  });
+
+  it('declares the new emulate parameters and keeps the schema strict', () => {
+    const schema = TOOL_BY_NAME.get('browser_emulate')!.inputSchema as { properties: Record<string, unknown>; additionalProperties: boolean };
+    for (const k of ['cpuThrottling', 'geolocation', 'reducedMotion', 'forcedColors', 'contrast', 'extraHeaders']) expect(schema.properties).toHaveProperty(k);
+    expect(schema.additionalProperties).toBe(false);
+  });
+});
+
+describe('network detail helpers', () => {
+  const entry = (over: Partial<NetworkEntry> = {}): NetworkEntry => ({ id: 'X', seq: 12, method: 'POST', url: 'https://a.test/api', type: 'XHR', status: 500, t: 0, startTs: 1000, endTs: 1134, ...over });
+
+  it('formats a list line with id first and the duration before the URL', () => {
+    expect(networkLine(entry())).toBe('r12 POST 500 XHR 134ms https://a.test/api');
+    expect(networkLine(entry({ status: undefined, failed: 'net::ERR_X', endTs: undefined, type: undefined }))).toBe('r12 POST FAILED net::ERR_X https://a.test/api');
+    expect(networkLine(entry({ mocked: 'm1' }))).toContain('[mocked m1]');
+  });
+
+  it('parses ids and status filters', () => {
+    expect(parseSeq('r12')).toBe(12);
+    expect(parseSeq('12')).toBe(12);
+    expect(parseSeq('abc')).toBeUndefined();
+    const is4xx = statusMatcher('4xx') as (e: any) => boolean;
+    expect(is4xx({ status: 404 })).toBe(true);
+    expect(is4xx({ status: 500 })).toBe(false);
+    const multi = statusMatcher('failed, 500') as (e: any) => boolean;
+    expect(multi({ failed: 'x' })).toBe(true);
+    expect(multi({ status: 500 })).toBe(true);
+    expect(multi({ status: 200 })).toBe(false);
+    expect(typeof statusMatcher('nope')).toBe('string');
+    expect((statusMatcher(undefined) as (e: any) => boolean)({})).toBe(true);
+  });
+
+  it('hides sensitive header values unless asked', () => {
+    const headers = { Authorization: 'Bearer abc', cookie: 'sid=1', 'Set-Cookie': 'a=b', 'Content-Type': 'text/plain' };
+    const masked = formatHeaders(headers, false);
+    expect(masked).not.toMatch(/Bearer abc|sid=1|a=b/);
+    expect(masked).toContain('Authorization: [hidden]');
+    expect(masked).toContain('Content-Type: text/plain');
+    expect(formatHeaders(headers, true)).toContain('Bearer abc');
+    expect(formatHeaders(undefined, false)).toContain('none captured');
+  });
+
+  it('formats timing, initiator and binary sizes', () => {
+    expect(formatTiming(entry({ timing: { dnsStart: 0, dnsEnd: 3, sendStart: 5, sendEnd: 6, receiveHeadersEnd: 50 } }))).toBe('dns 3ms · send 1ms · wait 44ms · total 134ms');
+    expect(formatTiming(entry({ endTs: undefined }))).toBe('no timing captured');
+    expect(describeInitiator({ type: 'script', stack: { callFrames: [{ url: 'http://a/app.js', lineNumber: 41 }] } })).toBe('script http://a/app.js:42');
+    expect(base64Bytes('QUJD')).toBe(3);
+    expect(base64Bytes('QUI=')).toBe(2);
+    expect(isTextMime('application/json')).toBe(true);
+    expect(isTextMime('image/png')).toBe(false);
+  });
+});
+
+describe('console helpers', () => {
+  const frames = (line = 42) => [{ fn: 'f', url: 'http://a.test/js/app.js?v=1', line, col: 13 }];
+  const seqGen = () => {
+    let n = 0;
+    return () => ++n;
+  };
+
+  it('collapses consecutive duplicates (level + text + top frame) and keeps distinct ones apart', () => {
+    const list: ConsoleEntry[] = [];
+    const next = seqGen();
+    const add = (level: string, text: string, stack?: any) => pushConsole(list, { level, text, t: 1, stack }, next);
+    add('log', 'a');
+    add('log', 'a');
+    add('log', 'a');
+    add('warning', 'a');
+    add('log', 'a');
+    add('error', 'x', frames(1));
+    add('error', 'x', frames(2));
+    expect(list.map((e) => [e.level, e.count])).toEqual([['log', 3], ['warning', 1], ['log', 1], ['error', 1], ['error', 1]]);
+    expect(list.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('renders lines: id, repeat count, top frame for errors only unless stack is on', () => {
+    const err: ConsoleEntry = { seq: 7, level: 'error', text: 'TypeError: x is undefined', t: 0, count: 3, stack: frames() };
+    expect(consoleLine(err, false)).toBe('c7 [error] TypeError: x is undefined ×3 (app.js:42:13)');
+    const log: ConsoleEntry = { seq: 8, level: 'log', text: 'hi', t: 0, count: 1, stack: frames() };
+    expect(consoleLine(log, false)).toBe('c8 [log] hi');
+    expect(consoleLine(log, true)).toBe('c8 [log] hi (app.js:42:13)');
+    expect(consoleDetail({ ...err, moreFrames: 4 })).toContain('… 4 more frames');
+    expect(consoleDetail(err)).toContain('at f (http://a.test/js/app.js?v=1:42:13)');
+  });
+
+  it('caps frames at 10 and reports the rest', () => {
+    const many = { callFrames: Array.from({ length: 14 }, (_, i) => ({ functionName: `f${i}`, url: 'u', lineNumber: i, columnNumber: 0 })) };
+    const { frames: f, more } = framesOf(many);
+    expect(f).toHaveLength(10);
+    expect(more).toBe(4);
+    expect(f[0].line).toBe(1);
+  });
+
+  it('maps type filters and keeps onlyErrors working', () => {
+    expect([...(consoleTypeFilter(['warn'], false) as Set<string>)]).toEqual(['warn']);
+    expect([...(consoleTypeFilter(undefined, true) as Set<string>)]).toEqual(['error']);
+    expect(consoleTypeFilter(undefined, false)).toBeUndefined();
+    expect(typeof consoleTypeFilter(['loud'], false)).toBe('string');
+    expect(levelGroup('warning')).toBe('warn');
+    expect(levelGroup('table')).toBe('log');
+  });
+
+  it('pages from the newest entry back, within bounds', () => {
+    const items = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    expect(pageNewest(items, 3, 0)).toEqual({ page: [8, 9, 10], hiddenOlder: 7 });
+    expect(pageNewest(items, 3, 3)).toEqual({ page: [5, 6, 7], hiddenOlder: 4 });
+    expect(pageNewest(items, 3, 9)).toEqual({ page: [1], hiddenOlder: 0 });
+    expect(pageNewest(items, 3, 50).page).toEqual([]);
+    expect(pageNewest(items, 100, 0).page).toHaveLength(10);
+  });
+});
+
+describe('error descriptions', () => {
+  it('drops the stack lines that structured frames replace', () => {
+    expect(withoutStackLines('TypeError: x\n    at f (http://a/app.js:2:9)\n    at g (http://a/app.js:5:3)')).toBe('TypeError: x');
+    expect(withoutStackLines('Error: multi\nline message')).toBe('Error: multi\nline message');
+  });
+});
+
+describe('css formatting', () => {
+  const prop = (name: string, value: string, extra: Partial<CssProp> = {}): CssProp => ({ name, value, ...extra });
+  const rule = (selector: string, props: CssProp[], source = 'a.css:1'): RuleView => ({ selector, source, origin: 'regular', props });
+
+  it('drops default computed values from the curated list but shows requested ones', () => {
+    const computed = [
+      { name: 'display', value: 'block' }, { name: 'position', value: 'static' }, { name: 'color', value: 'rgb(1, 2, 3)' },
+      { name: 'opacity', value: '1' }, { name: 'margin-top', value: '0px' }, { name: 'margin-right', value: '0px' }, { name: 'margin-bottom', value: '0px' }, { name: 'margin-left', value: '0px' },
+      { name: 'padding-top', value: '4px' }, { name: 'padding-right', value: '4px' }, { name: 'padding-bottom', value: '4px' }, { name: 'padding-left', value: '4px' },
+      { name: 'z-index', value: '5' },
+    ];
+    const lines = computedLines(computed);
+    expect(lines).toContain('display: block');
+    expect(lines).toContain('color: rgb(1, 2, 3)');
+    expect(lines).toContain('padding: 4px');
+    expect(lines).toContain('z-index: 5');
+    expect(lines.join('\n')).not.toMatch(/position|opacity|margin/);
+    expect(computedLines(computed, ['position', 'margin', 'nope'])).toEqual(['position: static', 'margin: 0px 0px 0px 0px', 'nope: (not a CSS property)']);
+  });
+
+  it('orders rules highest priority first and marks losing declarations as overridden', () => {
+    const lines = ruleLines([
+      rule('.btn', [prop('color', 'red'), prop('padding', '4px')], 'a.css:1'),
+      rule('#go', [prop('color', 'blue')], 'a.css:3'),
+      rule('element.style', [prop('margin', '10px')], '(inline)'),
+    ]);
+    expect(lines[0]).toContain('element.style');
+    expect(lines[1]).toContain('#go');
+    expect(lines[2]).toBe('.btn  a.css:1  { color: red (overridden); padding: 4px; }');
+  });
+
+  it('lets !important beat a later normal declaration, and ignores disabled ones', () => {
+    const lines = ruleLines([rule('a', [prop('color', 'red', { important: true })]), rule('b', [prop('color', 'blue'), prop('top', '1px', { disabled: true })])]);
+    expect(lines[1]).toContain('color: red !important;');
+    expect(lines[0]).toBe('b  a.css:1  { color: blue (overridden); }');
+  });
+
+  it('describes elements, sources and boxes', () => {
+    expect(describeElement('button', ['id', 'go', 'class', 'btn primary', 'type', 'submit'])).toBe('button#go.btn.primary');
+    expect(describeElement('div')).toBe('div');
+    expect(sourceLabel({ sourceURL: 'http://a/x/app.css?v=2' }, 11)).toBe('app.css:12');
+    expect(sourceLabel({ sourceURL: 'http://a/page.html', isInline: true, startLine: 4 }, 1)).toBe('page.html:6 (<style>)');
+    expect(quadBox([10, 20, 110, 20, 110, 60, 10, 60])).toEqual({ x: 10, y: 20, width: 100, height: 40 });
+    expect(sameBox({ x: 10, y: 20, width: 100, height: 40 }, { x: 11, y: 19, width: 101, height: 40 })).toBe(true);
+    expect(sameBox({ x: 10, y: 20, width: 100, height: 40 }, { x: 10, y: 20, width: 300, height: 40 })).toBe(false);
   });
 });

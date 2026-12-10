@@ -87,4 +87,9 @@ export const ja: Record<string, string> = {
   'Helmsman always runs with full access: the AI does everything without asking. Page text is labelled untrusted to resist prompt injection; secret values are masked in every result; the <b>Stop</b> button on the page ends what the AI is doing at once.': 'Helmsman は常にフルアクセスで動作します。AI は確認せずにすべてを実行します。プロンプトインジェクション対策としてページテキストは信頼できないものとして扱われ、シークレットの値はすべての結果でマスクされます。ページの <b>停止</b>ボタンで AI の操作を直ちに終了できます。',
   'Kept in the browser\'s <code>chrome.storage.local</code> and never sent anywhere: the <b>secrets vault</b> (names and values you enter; the model sees only names, and values are masked in every tool result), the <b>audit log</b> (up to 2000 entries, with export and clear buttons), interface preferences and <b>saved workflows</b>.': 'ブラウザーの <code>chrome.storage.local</code>に保存され、どこにも送信されません：<b>シークレット保管庫</b>（入力した名前と値。モデルに見えるのは名前だけで、値はすべてのツール結果でマスクされます）、<b>監査ログ</b>（最大 2000 件、エクスポートと消去が可能）、インターフェース設定、<b>保存済みワークフロー</b>。',
   'The AI has full access to work on any site without asking. You can stop it at any time with the Stop button.': 'AI はフルアクセスで、確認なしに任意のサイトで作業できます。いつでも停止ボタンで止められます。',
+  'Continue': '続行',
+  'Chrome profile <b>{label}</b>': 'Chrome プロファイル <b>{label}</b>',
+  'This Chrome profile has no label. You can name it in the Helmsman popup.': 'この Chrome プロファイルにはラベルがありません。Helmsman のポップアップで名前を付けられます。',
+  'A name chosen by that Chrome, not proof of identity. Continue only if it is the profile you mean.': 'その Chrome が自分で付けた名前であり、本人確認ではありません。意図したプロファイルである場合のみ続行してください。',
+  'The short <b>profile label</b> you choose, if any, shown only on the consent page.': 'あなたが付けた短い<b>プロファイルのラベル</b>（ある場合）。同意ページにのみ表示されます。',
 };

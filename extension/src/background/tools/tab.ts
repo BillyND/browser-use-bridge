@@ -1,7 +1,7 @@
 // Choosing, validating and describing the tab a call works on.
 
 import { attach, sessionOf } from '../cdp';
-import { adopt, assertNotHeld, defaultTabOf, ownerLabel, ownerOf, withClaimLock } from './agents';
+import { adopt, assertNotHeld, defaultTabOf, markTabUsed, ownerLabel, ownerOf, withClaimLock } from './agents';
 import { showAgentBar } from './overlay';
 import { checkAbort, sleep, ToolError, type ToolCtx } from './types';
 
@@ -12,7 +12,7 @@ const getTab = (tabId: number) => chrome.tabs.get(tabId).catch(() => null);
 /** Opens a tab for the agent (in the background, in its tab group) and makes it the agent's default. Call inside the claim lock. */
 export async function openAgentTab(agent: string, url = 'about:blank', windowId?: number): Promise<chrome.tabs.Tab> {
   const tab = await chrome.tabs.create({ url, active: false, windowId });
-  await adopt(agent, tab, true);
+  await adopt(agent, tab, true, true);
   return tab;
 }
 
@@ -30,6 +30,12 @@ export async function claimTab(agent: string, tabId: number, makeDefault: boolea
  * agent's own default tab, else the active tab when nobody holds it, else a fresh tab.
  */
 export async function resolveTab(agent: string, tabId?: number): Promise<chrome.tabs.Tab> {
+  const tab = await pickTab(agent, tabId);
+  markTabUsed(tab.id!);
+  return tab;
+}
+
+async function pickTab(agent: string, tabId?: number): Promise<chrome.tabs.Tab> {
   return withClaimLock(async () => {
     if (tabId !== undefined) return claimTab(agent, tabId, defaultTabOf(agent) === undefined);
     const own = defaultTabOf(agent);

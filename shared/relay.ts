@@ -22,6 +22,8 @@ export interface CallRequest {
   agent?: string;
   timeoutMs: number;
   safeToRepeat: boolean;
+  /** Local mode: the Chrome profile label the MCP entry is bound to. Only the local hub reads it. */
+  target?: string;
 }
 
 export interface RelayOptions<L extends RelayLink> {
@@ -75,6 +77,11 @@ export class Relay<L extends RelayLink> {
     this.graceMs = opts.graceMs ?? DEFAULT_GRACE_MS;
   }
 
+  /** No call is running or waiting: a per-profile relay can be dropped. */
+  isIdle(): boolean {
+    return this.pending.size === 0 && this.waiters.length === 0;
+  }
+
   /** Tell the relay a new link is up so waiting calls can go out. */
   connected(): void {
     const waiters = this.waiters;
@@ -99,11 +106,11 @@ export class Relay<L extends RelayLink> {
   }
 
   /** Run one tool in the browser. Never rejects: failures come back as error results. */
-  async call(tool: string, args: Record<string, unknown>, timeoutMs: number, safeToRepeat = false, agent?: string): Promise<CallResult> {
+  async call(tool: string, args: Record<string, unknown>, timeoutMs: number, safeToRepeat = false, agent?: string, target?: string): Promise<CallResult> {
     const link = await this.waitForLink();
     if (!link) return errorResult(this.opts.notConnected);
     const id = crypto.randomUUID();
-    const req: CallRequest = { tool, args, agent, timeoutMs, safeToRepeat };
+    const req: CallRequest = { tool, args, agent, timeoutMs, safeToRepeat, target };
     return new Promise<CallResult>((resolve) => {
       const timer = setTimeout(() => {
         const p = this.pending.get(id);

@@ -87,4 +87,9 @@ export const zh: Record<string, string> = {
   'Helmsman always runs with full access: the AI does everything without asking. Page text is labelled untrusted to resist prompt injection; secret values are masked in every result; the <b>Stop</b> button on the page ends what the AI is doing at once.': 'Helmsman 始终以完全访问权限运行：AI 无需询问即可执行所有操作。页面文本会标记为不可信，以抵御提示注入；机密值会在每个结果中隐藏；页面上的 <b>停止</b> 按钮可立即结束 AI 的操作。',
   'Kept in the browser\'s <code>chrome.storage.local</code> and never sent anywhere: the <b>secrets vault</b> (names and values you enter; the model sees only names, and values are masked in every tool result), the <b>audit log</b> (up to 2000 entries, with export and clear buttons), interface preferences and <b>saved workflows</b>.': '保存在浏览器的 <code>chrome.storage.local</code> 中，绝不发送到任何地方：<b>密钥库</b>（你输入的名称和值；模型只能看到名称，值会在每个工具结果中隐藏）、<b>审计日志</b>（最多 2000 条，可导出和清除）、界面偏好设置和<b>已保存的工作流</b>。',
   'The AI has full access to work on any site without asking. You can stop it at any time with the Stop button.': 'AI 拥有完全访问权限，可以无需询问地在任何网站上工作。你可以随时使用停止按钮将其停止。',
+  'Continue': '继续',
+  'Chrome profile <b>{label}</b>': 'Chrome 配置文件 <b>{label}</b>',
+  'This Chrome profile has no label. You can name it in the Helmsman popup.': '此 Chrome 配置文件没有标签。你可以在 Helmsman 弹窗中为它命名。',
+  'A name chosen by that Chrome, not proof of identity. Continue only if it is the profile you mean.': '这是该 Chrome 自行选择的名称，并非身份证明。仅当它是你想要的配置文件时才继续。',
+  'The short <b>profile label</b> you choose, if any, shown only on the consent page.': '你设置的简短<b>配置文件标签</b>（如有），仅显示在授权页面上。',
 };

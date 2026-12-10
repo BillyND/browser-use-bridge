@@ -42,7 +42,7 @@ export const TOOLS: ToolDef[] = [
     name: 'browser_tabs',
     title: 'Tabs',
     description:
-      'List, open, close or select tabs, and name your tab group. Each AI agent has its own default tab and its own Chrome tab group, so several agents can work side by side. On your first call pass name: a short title for your task (e.g. "Checkout bug"), shown on your tab group so the user can tell agents apart; "rename" changes it later. "new" opens a tab of your own (in the background); "select" makes an existing tab your default. Tabs another agent is working in are refused. Pass tabId to other tools to work in several tabs in parallel. Start a task by listing tabs unless the user named a URL.',
+      'List, open, close or select tabs, and name your tab group. Each AI agent has its own default tab and its own Chrome tab group, so several agents can work side by side. On your first call pass name: a short title for your task (e.g. "Checkout bug"), shown on your tab group so the user can tell agents apart; "rename" changes it later. "new" opens a tab of your own (in the background); "select" makes an existing tab your default. Tabs another agent is working in are refused. Pass tabId to other tools to work in several tabs in parallel. Close tabs you opened as soon as you are done with them. Start a task by listing tabs unless the user named a URL.',
     inputSchema: obj(
       {
         action: { type: 'string', enum: ['list', 'new', 'close', 'select', 'rename'] },
@@ -353,18 +353,102 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'browser_console_messages',
     title: 'Console messages',
-    description: 'Console messages and uncaught errors of the tab since the agent attached to it.',
-    inputSchema: obj({ tabId, onlyErrors: { type: 'boolean', default: false } }),
+    description:
+      'Console messages and uncaught errors of the tab since the agent attached to it, one line each with an id (c7). Errors show file:line:col of the throw site; identical consecutive messages collapse to ×N. Pass id for the full text and stack trace of one message. Stack frames are raw script URLs (no source-map resolution). The last 300 are kept.',
+    inputSchema: obj({
+      tabId,
+      onlyErrors: { type: 'boolean', default: false, description: 'Same as types:["error"].' },
+      types: { type: 'array', items: { type: 'string', enum: ['log', 'info', 'warn', 'error', 'debug'] }, description: 'Only these message types.' },
+      limit: { type: 'integer', minimum: 1, maximum: 300, default: 150, description: 'Newest N matching messages.' },
+      offset: { type: 'integer', minimum: 0, default: 0, description: 'Skip the newest N matching messages (paging back in time).' },
+      id: { type: 'string', description: 'Message id from the list (e.g. "c7"): full text and stack trace.' },
+      stack: { type: 'boolean', default: false, description: 'Show the top stack frame on every line, not only for errors.' },
+    }),
     readOnly: true,
     timeoutMs: 15_000,
   },
   {
     name: 'browser_network_requests',
     title: 'Network requests',
-    description: 'Network requests of the tab since the agent attached to it (method, URL, status, type).',
-    inputSchema: obj({ tabId, filter: { type: 'string', description: 'Only URLs containing this text.' } }),
+    description:
+      'Network requests of the tab since the agent attached to it, one line each: id (r12), method, status, type, duration, URL. Pass id to open one request: headers and timing by default, body too with include:["body"] (JSON/text shown, binary reported by size). Sensitive headers (Authorization, Cookie, Set-Cookie) read [hidden] unless showSensitiveHeaders:true. The last 300 requests are kept.',
+    inputSchema: obj({
+      tabId,
+      filter: { type: 'string', description: 'Only URLs containing this text.' },
+      status: { type: 'string', description: 'Only these statuses: "4xx", "5xx", "404", "failed" or "pending"; comma separated.' },
+      method: { type: 'string', description: 'Only this HTTP method, e.g. "POST".' },
+      limit: { type: 'integer', minimum: 1, maximum: 300, default: 150, description: 'Newest N matching requests.' },
+      id: { type: 'string', description: 'Request id from the list (e.g. "r12"): show that request in detail.' },
+      include: { type: 'array', items: { type: 'string', enum: ['headers', 'body', 'timing'] }, description: 'Detail parts (with id). Default headers + timing.' },
+      showSensitiveHeaders: { type: 'boolean', default: false, description: 'Show Authorization/Cookie/Set-Cookie values (with id).' },
+    }),
     readOnly: true,
     timeoutMs: 15_000,
+  },
+  {
+    name: 'browser_css_styles',
+    title: 'CSS styles of an element',
+    description:
+      'Why does this element look like this? For a ref from browser_snapshot, returns its box, the non-default computed styles and the CSS rules that apply, highest priority first, with file:line and (overridden) declarations marked. Works in the top page, same-origin iframes and open shadow DOM; not inside cross-origin iframes or closed shadow roots. Shorthand/longhand overrides are not modelled.',
+    inputSchema: obj(
+      {
+        ref: { type: 'string', description: 'Element ref from browser_snapshot.' },
+        properties: { type: 'array', items: { type: 'string' }, description: 'Only these computed properties (default: a curated set of about 25, non-default values only). "margin" and "padding" mean all four sides.' },
+        rules: { type: 'boolean', default: true, description: 'Include the matching CSS rules.' },
+        inherited: { type: 'boolean', default: false, description: 'Also list rules inherited from ancestors (inheritable properties only).' },
+        tabId,
+      },
+      ['ref'],
+    ),
+    readOnly: true,
+    timeoutMs: 20_000,
+  },
+  {
+    name: 'browser_network_mock',
+    title: 'Mock network requests',
+    description:
+      'Test how the page handles a bad API: make requests of this tab that match a URL pattern return a fake response (respond), fail (fail) or arrive late (delayMs). Actions: add, list, remove, clear. Bounded: 10 rules per tab, each lasts 10 minutes, all are removed on clear, browser_done, Stop or tab close, and every result from the tab says "Mocks active". Applies to requests made after the rule is added, not to ones served by a service worker. Remove or clear the rules when you are done.',
+    inputSchema: obj(
+      {
+        action: { type: 'string', enum: ['add', 'list', 'remove', 'clear'], default: 'list' },
+        urlPattern: { type: 'string', description: 'add: glob over the full URL; * matches anything (e.g. "*/api/cart*").' },
+        method: { type: 'string', description: 'add: only this HTTP method.' },
+        respond: {
+          type: 'object',
+          description: 'add: fake response.',
+          properties: {
+            status: { type: 'integer', minimum: 100, maximum: 599, default: 200 },
+            headers: { type: 'object', additionalProperties: { type: 'string' } },
+            body: { description: 'String, or an object/array that is sent as JSON. At most 1 MB.' },
+            contentType: { type: 'string' },
+          },
+          additionalProperties: false,
+        },
+        fail: { type: 'string', description: 'add: make the request fail: failed, timedout, connectionrefused, connectionreset, internetdisconnected, nameNotResolved, accessdenied, aborted, ...' },
+        delayMs: { type: 'integer', minimum: 0, maximum: 30000, description: 'add: hold the request this long, then let the real server answer.' },
+        id: { type: 'string', description: 'remove: rule id such as "m1".' },
+        tabId,
+      },
+      [],
+    ),
+    readOnly: false,
+    timeoutMs: 20_000,
+  },
+  {
+    name: 'browser_screencast',
+    title: 'Record a clip',
+    description:
+      'Record a short clip of the tab as a GIF saved in the Downloads folder (returns the file path, never image data). start, do your steps, then stop. Up to 60 s and 8 fps; one recording per tab; it ends by itself at its limits (and is saved), but is discarded when the tab closes, on Stop or browser_done. The tab must be visible: Chrome paints no frames for a hidden tab. Recordings are NOT masked (screenshots hide secrets, clips cannot): do not record pages that show saved secrets.',
+    inputSchema: obj({
+      action: { type: 'string', enum: ['start', 'stop', 'status'], default: 'status' },
+      filename: { type: 'string', description: 'start: file name in Downloads (".gif" is added), subfolders allowed.' },
+      maxSeconds: { type: 'number', minimum: 1, maximum: 60, default: 30, description: 'start: longest clip.' },
+      maxFps: { type: 'number', minimum: 1, maximum: 8, default: 5, description: 'start: frames per second at most.' },
+      maxWidth: { type: 'integer', minimum: 200, maximum: 1600, default: 800, description: 'start: clip width in pixels.' },
+      tabId,
+    }),
+    readOnly: false,
+    timeoutMs: 30_000,
   },
   {
     name: 'browser_find',
@@ -423,7 +507,7 @@ export const TOOLS: ToolDef[] = [
     name: 'browser_emulate',
     title: 'Emulate device',
     description:
-      'Change how one tab looks to the page: device preset or viewport size, mobile mode, user agent, light/dark colour scheme, timezone, offline mode and network speed. Applies to that tab only until reset:true. Call it with no options to see the current state.',
+      'Change how one tab looks to the page: device preset or viewport size, mobile mode, user agent, light/dark colour scheme, reduced motion, forced colours, contrast, timezone, geolocation, CPU throttling, extra HTTP headers, offline mode and network speed. Applies to that tab only until reset:true. Call it with no options to see the current state.',
     inputSchema: obj({
       device: { type: 'string', enum: ['desktop', 'iphone', 'android', 'ipad'], description: '"desktop" removes the viewport and user agent override.' },
       width: { type: 'integer' },
@@ -433,6 +517,12 @@ export const TOOLS: ToolDef[] = [
       userAgent: { type: 'string' },
       colorScheme: { type: 'string', enum: ['light', 'dark', 'none'] },
       timezone: { type: 'string', description: 'IANA name, e.g. "Asia/Tokyo".' },
+      cpuThrottling: { type: 'number', minimum: 1, description: 'CPU slowdown factor, e.g. 4 = 4x slower; 1 turns it off.' },
+      geolocation: { type: 'string', description: '"latitude,longitude" (e.g. "21.0285,105.8542") or "none". Answers navigator.geolocation without a permission prompt.' },
+      reducedMotion: { type: 'string', enum: ['reduce', 'no-preference', 'none'], description: 'prefers-reduced-motion; "none" removes the override.' },
+      forcedColors: { type: 'string', enum: ['active', 'none'], description: 'forced-colors media feature.' },
+      contrast: { type: 'string', enum: ['more', 'less', 'no-preference', 'none'], description: 'prefers-contrast media feature.' },
+      extraHeaders: { type: 'object', additionalProperties: { type: 'string' }, description: 'Extra HTTP headers sent with every request of the tab (max 20); {} clears them. Applies to requests made after the call.' },
       offline: { type: 'boolean' },
       network: { type: 'string', enum: ['none', 'slow-3g', 'fast-3g', '4g'] },
       reset: { type: 'boolean', default: false, description: 'Remove every override from the tab.' },
@@ -538,10 +628,12 @@ export const TOOLS: ToolDef[] = [
     name: 'browser_done',
     title: 'Finish',
     description:
-      'Call once when the task is finished (or you are stopping to wait for the user): hides your cursor and agent bar and releases your tabs, which also removes Chrome\'s "is debugging this browser" bar. Your tabs stay open; any later browser call simply starts again.',
-    inputSchema: obj({}),
-    readOnly: true,
-    timeoutMs: 10_000,
+      'Call once when the task is finished (or you are stopping to wait for the user): hides your cursor and agent bar and releases your tabs, which also removes Chrome\'s "is debugging this browser" bar. Pass closeTabs:true (unless the user must see a page) to close every tab you opened, never theirs.',
+    inputSchema: obj({
+      closeTabs: { type: 'boolean', default: false, description: 'Close the tabs you opened; the user\'s stay.' },
+    }),
+    readOnly: false,
+    timeoutMs: 20_000,
   },
   {
     name: 'browser_secrets_list',

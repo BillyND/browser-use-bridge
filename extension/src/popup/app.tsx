@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { t, type Key } from '../i18n';
+import { t, type Key, type Lang } from '../i18n';
 import type { PopupState } from '../messages';
 import { PendingPrompts } from './pending-prompts';
 import { SecretsSection } from './secrets-section';
 import { Badge, Button, Card, Collapsible, Input } from './ui/components';
 import { localSnippet } from '../../../shared/local-config';
+import { suggestLabelFromEmail } from '../../../shared/profile-label';
 import { Icon } from './ui/icons';
 import { PrefsMenu } from './ui/prefs-menu';
 import { post, send } from './send';
@@ -18,6 +19,7 @@ const DOT: Record<string, string> = {
   connecting: 'bg-warning animate-pulse',
   offline: 'bg-warning animate-pulse',
   replaced: 'bg-warning',
+  'label-in-use': 'bg-destructive',
   'not-allowed': 'bg-destructive',
   paused: 'bg-destructive',
   'signed-out': 'bg-muted-foreground',
@@ -60,6 +62,65 @@ function CodeBox({ id, value, label }: { id: string; value: string; label: strin
       </pre>
       <CopyButton value={value} label={label} />
     </div>
+  );
+}
+
+/** The name of this Chrome profile, so several profiles can use Helmsman at once. Saved when the field loses focus or on Enter. */
+function ProfileLabel({ s, lang }: { s: PopupState; lang: Lang }) {
+  const [draft, setDraft] = useState(s.label);
+  const [editing, setEditing] = useState(false);
+  const [noAccount, setNoAccount] = useState(false);
+  useEffect(() => {
+    if (!editing) setDraft(s.label);
+  }, [s.label, editing]);
+  const commit = () => {
+    setEditing(false);
+    const next = draft.trim();
+    if (next && next !== s.label) post({ type: 'set-label', label: next });
+    else setDraft(s.label);
+  };
+  // The email permission is optional, so Chrome asks only now, on the user's click, and never at install or update.
+  const suggest = async () => {
+    setNoAccount(false);
+    try {
+      const perms: chrome.permissions.Permissions = { permissions: ['identity', 'identity.email'] };
+      if (!(await chrome.permissions.contains(perms))) {
+        // Chrome closes this popup when its prompt opens, so the background finishes the job after "Allow".
+        await chrome.storage.session.set({ suggestLabelClick: true });
+        if (!(await chrome.permissions.request(perms))) await chrome.storage.session.remove('suggestLabelClick');
+        return;
+      }
+      const { email } = await chrome.identity.getProfileUserInfo({ accountStatus: chrome.identity.AccountStatus.ANY });
+      const label = suggestLabelFromEmail(email);
+      if (!label) return setNoAccount(true);
+      setDraft(label);
+      if (label !== s.label) post({ type: 'set-label', label });
+    } catch {
+      setNoAccount(true);
+    }
+  };
+  return (
+    <Card>
+      <label className="flex flex-col gap-1.5 text-[13px] font-medium text-muted-foreground">
+        {t(lang, 'profileLabel')}
+        <Input
+          id="profile-label"
+          value={draft}
+          maxLength={24}
+          spellCheck={false}
+          onFocus={() => setEditing(true)}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        />
+      </label>
+      <div className="mt-1 text-[12px] text-muted-foreground">
+        {t(lang, noAccount ? 'suggestLabelNone' : s.local.status === 'label-in-use' ? 'status_label-in-use' : 'profileLabelHint')}
+      </div>
+      <button type="button" className="mt-1 text-[12px] text-primary hover:underline" onClick={() => void suggest()}>
+        {t(lang, 'suggestLabel')}
+      </button>
+    </Card>
   );
 }
 
@@ -122,6 +183,8 @@ function App() {
       </header>
 
       <PendingPrompts s={s} lang={prefs.lang} />
+
+      <ProfileLabel s={s} lang={prefs.lang} />
 
       {!signedIn ? (
         <section id="signed-out" className="flex flex-col gap-2.5">

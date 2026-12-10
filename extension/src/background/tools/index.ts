@@ -9,6 +9,8 @@ import { finish, failureText, seal } from '../policy/guard';
 import type { ActivityEntry } from '../../messages';
 import { protectContent } from '../output/protect';
 import { outputTools } from '../output/tools';
+import { redactSecrets } from '../secrets/redact';
+import { loadSecrets } from '../secrets/store';
 import { assertSecretsAllowed, secretsTools } from '../secrets/tools';
 import { setRunningAgent } from '../snapshot/session';
 import { pausedLoaded, state } from '../state';
@@ -20,6 +22,7 @@ import { beginCall } from './agents';
 import { answerSitePermissionPrompts } from '../site-permission-prompts-auto-answer';
 import { browserDataTools } from './browser-data';
 import { captureTools } from './capture';
+import { cssTools } from './css';
 import { devtoolsLogTools } from './devtools-logs';
 import { dialogFileTools } from './dialogs-files';
 import { emulationTools } from './emulation';
@@ -27,8 +30,10 @@ import { formTools } from './forms';
 import { handbackTools } from './handback';
 import { keyboardTools } from './keyboard';
 import { mouseTools } from './mouse';
+import { mockNote, mockTools } from './mock';
 import { navigationTools } from './navigation';
 import { pageDataTools } from './page-data';
+import { screencastTools } from './screencast';
 import { Scheduler } from './scheduler';
 import { selectionTools } from './selection';
 import { sessionTools } from './session';
@@ -58,6 +63,9 @@ const TOOLS: Record<string, ToolSpec> = {
   ...dialogFileTools,
   ...devtoolsLogTools,
   ...emulationTools,
+  ...cssTools,
+  ...mockTools,
+  ...screencastTools,
   ...browserDataTools,
   ...handbackTools,
   ...outputTools,
@@ -116,7 +124,10 @@ export async function runTool(
   const result = await execute(name, args, agent, true, limits);
   // Redact and apply the output budget to the page content first, then seal it in the untrusted envelope so a truncated result still ends with its closing tag.
   const protectedContent = await protectContent(result.content, agent, args ?? {});
-  return { content: result.seal ? seal(protectedContent, result.notes) : protectedContent, isError: result.isError, audit: result.audit };
+  // Notes are Helmsman's own words, but some echo what the agent or page supplied (a mock's URL pattern): hide secrets there too.
+  const secrets = result.notes.length ? await loadSecrets() : {};
+  const notes = result.notes.map((n) => redactSecrets(n, secrets));
+  return { content: result.seal ? seal(protectedContent, notes) : protectedContent, isError: result.isError, audit: result.audit };
 }
 
 interface Executed extends ToolResult {
@@ -167,6 +178,9 @@ async function execute(
       const recorded = record ? await beginStep(agent, name, input, ctx) : undefined;
       const result = await spec.run(input, ctx);
       recorded?.();
+      // A tab with mock rules says so in every result, so the agent never mistakes a fake response for the real one.
+      const mockLine = spec.scope === 'tab' ? mockNote(ctx.tabId) : undefined;
+      if (mockLine) ctx.notes.push(mockLine);
       return finish(ctx, name, result);
     }, agent, call.signal);
     // Helmsman's own bookkeeping (secret names, the workflow list) is machine-read JSON, not page content.

@@ -19,7 +19,7 @@ export interface Recording {
 const recordings = new Map<string, Recording>();
 
 /** Tools that are about the session, not the page: never recorded. */
-const NOT_RECORDED = new Set(['browser_tabs', 'browser_windows', 'browser_workflow', 'browser_secrets_list', 'browser_read_more']);
+const NOT_RECORDED = new Set(['browser_tabs', 'browser_windows', 'browser_workflow', 'browser_secrets_list', 'browser_read_more', 'browser_screencast', 'browser_done']);
 
 /** Actions, plus waiting (a replay needs it as much as the original run did). */
 export function shouldRecord(tool: string): boolean {

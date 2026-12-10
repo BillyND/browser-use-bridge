@@ -6,7 +6,8 @@
 // MCP server restarted under a new id) no longer holds its tabs, so another agent may
 // take them. While the lease is live, other agents are refused.
 
-import { setAgentTab } from '../state';
+import { DEFAULT_LABEL } from '../../../../shared/profile-label';
+import { profile, setAgentTab } from '../state';
 import { agentLabel, cleanName, pickColor, uniqueLabel } from './agent-id';
 import { forgetAgentStop } from './agent-stop';
 import { Scheduler } from './scheduler';
@@ -32,10 +33,14 @@ interface Store {
   lastSeen: Record<string, number>;
   /** agent -> its group title (unique among live agents) */
   names: Record<string, string>;
+  /** tab -> the agent that opened it (browser_tabs "new"); tabs the user already had are never listed */
+  opened: Record<number, string>;
+  /** tab -> time a call last worked in it */
+  used: Record<number, number>;
 }
 
 const KEY = 'agents';
-const empty = (): Store => ({ defaults: {}, owners: {}, groups: {}, colors: {}, lastSeen: {}, names: {} });
+const empty = (): Store => ({ defaults: {}, owners: {}, groups: {}, colors: {}, lastSeen: {}, names: {}, opened: {}, used: {} });
 let store: Store = empty();
 const loaded = chrome.storage.session.get(KEY).then((v) => {
   store = { ...empty(), ...((v[KEY] as Partial<Store> | undefined) ?? {}) };
@@ -76,6 +81,17 @@ export const ownerOf = (tabId: number): string | undefined => {
 };
 /** The agent whose tab this was, even when its lease has run out (whose agent bar the tab shows). */
 export const lastOwnerOf = (tabId: number): string | undefined => store.owners[tabId];
+/** True when `agent` opened `tabId` itself and still holds it: the only tabs Helmsman ever closes for an agent. */
+export const openedBy = (agent: string, tabId: number): boolean => store.opened[tabId] === agent && store.owners[tabId] === agent;
+/** Records that a call just worked in `tabId` (kept in memory; saved with the next periodic save). */
+export const markTabUsed = (tabId: number): void => {
+  store.used[tabId] = Date.now();
+};
+/** Milliseconds since a call last worked in `tabId`, or undefined when unknown. */
+export const tabIdleMs = (tabId: number): number | undefined => {
+  const at = store.used[tabId];
+  return at === undefined ? undefined : Math.max(0, Date.now() - at);
+};
 /** The agent's default tab, if it still holds it. */
 export const defaultTabOf = (agent: string): number | undefined => {
   const tabId = store.defaults[agent];
@@ -90,6 +106,17 @@ export async function tabsOf(agent: string): Promise<number[]> {
 /** The agent's group title: the name it chose, else its folder or client, made unique among live agents. */
 export function nameOf(agent: string): string {
   return store.names[agent] ?? agentLabel(agent);
+}
+
+/** What Chrome shows on the agent's group: its name, behind this profile's label when the user set one. */
+export function groupTitle(agent: string): string {
+  return profile.label === DEFAULT_LABEL ? nameOf(agent) : `[${profile.label}] ${nameOf(agent)}`;
+}
+
+/** The profile label changed: retitle every agent's groups. */
+export async function retitleAll(): Promise<void> {
+  await loaded;
+  await Promise.all(Object.keys(store.groups).map((agent) => retitle(agent)));
 }
 
 /**
@@ -145,7 +172,7 @@ export async function rename(agent: string, name: unknown): Promise<string> {
 /** Applies the agent's title to its groups in every window. */
 async function retitle(agent: string): Promise<void> {
   if (!chrome.tabGroups) return;
-  const title = nameOf(agent);
+  const title = groupTitle(agent);
   await Promise.all(Object.values(store.groups[agent] ?? {}).map((g) => chrome.tabGroups.update(g, { title }).catch(() => {})));
 }
 
@@ -177,9 +204,11 @@ export function assertNotHeld(agent: string, tabId: number): void {
 }
 
 /** Makes `tab` belong to `agent` (and optionally its default) and puts it in the agent's tab group. Call inside the claim lock. */
-export async function adopt(agent: string, tab: chrome.tabs.Tab, makeDefault: boolean): Promise<void> {
+export async function adopt(agent: string, tab: chrome.tabs.Tab, makeDefault: boolean, opened = false): Promise<void> {
   const tabId = tab.id!;
   assertNotHeld(agent, tabId);
+  if (opened) store.opened[tabId] = agent;
+  store.used[tabId] = Date.now();
   const previous = store.owners[tabId];
   if (previous && previous !== agent && store.defaults[previous] === tabId) delete store.defaults[previous];
   store.owners[tabId] = agent;
@@ -214,7 +243,7 @@ async function ensureGrouped(agent: string, tab: chrome.tabs.Tab): Promise<void>
     const groupId = await chrome.tabs.group({ tabIds: [tab.id!], createProperties: { windowId } });
     const taken = liveOthers(agent).map((a) => store.colors[a]).filter(Boolean);
     const color = (store.colors[agent] ??= pickColor(agent, taken));
-    group = (await chrome.tabGroups.update(groupId, { title: nameOf(agent), color: color as `${chrome.tabGroups.Color}` })) ?? null;
+    group = (await chrome.tabGroups.update(groupId, { title: groupTitle(agent), color: color as `${chrome.tabGroups.Color}` })) ?? null;
     inWindow[windowId] = groupId;
   } else if (fresh.groupId !== group.id) {
     await chrome.tabs.group({ tabIds: [tab.id!], groupId: group.id });
@@ -231,6 +260,8 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   void loaded.then(() => {
     const owner = store.owners[tabId];
     delete store.owners[tabId];
+    delete store.opened[tabId];
+    delete store.used[tabId];
     if (owner && store.defaults[owner] === tabId) delete store.defaults[owner];
     void save();
   });

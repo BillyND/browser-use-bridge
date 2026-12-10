@@ -24,8 +24,10 @@ export class StdioMcpClient {
     bundle = path.resolve('local/helmsman-mcp.mjs'),
     /** Working folder of the server, like the project folder an AI client is started in. */
     cwd?: string,
+    /** Extra environment of the server, like the `env` of an MCP client's server entry (e.g. HELMSMAN_TARGET). */
+    env: Record<string, string> = {},
   ) {
-    this.child = spawn(process.execPath, [bundle], { cwd, env: { ...process.env, HELMSMAN_PORT: String(port) }, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.child = spawn(process.execPath, [bundle], { cwd, env: { ...process.env, HELMSMAN_PORT: String(port), ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
     this.child.stderr!.on('data', (d) => (this.stderr += d));
     this.child.stdout!.on('data', (d) => {
       this.buffer += d;

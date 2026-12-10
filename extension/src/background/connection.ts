@@ -5,7 +5,7 @@
 
 import { AUTH_PROTOCOL_PREFIX, PROTOCOL } from '../../../shared/protocol';
 import { type CallMessage, Endpoint } from './endpoint';
-import { GATEWAY_URL, getAccount, LOCAL_PORT, localLoaded, setAccount, setLocalEnabled, setLocalStatus, setStatus, state } from './state';
+import { GATEWAY_URL, getAccount, labelLoaded, LOCAL_PORT, localLoaded, profile, setAccount, setLocalEnabled, setLocalStatus, setStatus, state } from './state';
 
 const MAX_BACKOFF_MS = 15_000;
 const LOCAL_RETRY_MS = 3_000;
@@ -23,6 +23,7 @@ async function tokenRejected(token: string): Promise<'ok' | 'invalid' | 'unreach
 
 export const cloud = new Endpoint({
   async open(failures) {
+    await labelLoaded;
     const account = await getAccount();
     if (!account) return { status: 'signed-out' };
     if (!navigator.onLine) return { status: 'offline', error: 'offline' };
@@ -30,7 +31,11 @@ export const cloud = new Endpoint({
       await setAccount(null);
       return { status: 'signed-out', error: 'revoked' };
     }
-    return { url: `${GATEWAY_URL.replace(/^http/, 'ws')}/ext/ws`, protocols: [PROTOCOL, AUTH_PROTOCOL_PREFIX + account.token] };
+    return {
+      url: `${GATEWAY_URL.replace(/^http/, 'ws')}/ext/ws`,
+      protocols: [PROTOCOL, AUTH_PROTOCOL_PREFIX + account.token],
+      hello: { label: profile.label, instance: profile.instance },
+    };
   },
   retryMs: (failures) => Math.round(Math.min(MAX_BACKOFF_MS, 500 * 2 ** Math.min(failures, 6)) * (0.7 + Math.random() * 0.6)),
   setStatus,
@@ -39,9 +44,11 @@ export const cloud = new Endpoint({
 
 export const local = new Endpoint({
   async open() {
-    await localLoaded;
+    await Promise.all([localLoaded, labelLoaded]);
     if (!state.local.enabled) return { status: 'off' };
-    return { url: `ws://127.0.0.1:${LOCAL_PORT}`, protocols: [PROTOCOL] };
+    // The label and install id ride on the URL so the hub knows who is connecting before it accepts the socket.
+    const query = `label=${encodeURIComponent(profile.label)}&instance=${encodeURIComponent(profile.instance)}`;
+    return { url: `ws://127.0.0.1:${LOCAL_PORT}/?${query}`, protocols: [PROTOCOL], hello: { label: profile.label, instance: profile.instance } };
   },
   retryMs: () => LOCAL_RETRY_MS,
   setStatus: setLocalStatus,

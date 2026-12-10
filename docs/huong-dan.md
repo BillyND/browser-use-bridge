@@ -8,7 +8,7 @@ ChatGPT ──MCP + OAuth──► Cloudflare Worker (/mcp) ──► Durable Ob
 
 - **Gateway** (`worker/`): Cloudflare Workers + Durable Objects, gói Free. OAuth 2.1 cho ChatGPT, nối với đúng Chrome bằng mã kết nối. Mỗi Chrome có một Durable Object giữ WebSocket bằng Hibernation API. Ping 20 giây/lần được runtime tự trả lời, nên kết nối luôn ấm mà không tốn hạn mức. Lệnh chỉ-đọc tự gửi lại nếu Chrome nối lại giữa chừng.
 - **Extension** (`extension/`): Manifest V3. Thao tác bằng Chrome DevTools Protocol nên trang nhận sự kiện "thật". Content script chạy trong mọi frame. Mỗi iframe tự định vị qua `postMessage` nên toạ độ đúng cả khi khác domain.
-- **Tool**: hơn 30 tool đặt tên theo kiểu Playwright MCP (`browser_snapshot`, `browser_click`, `browser_type`, `browser_fill_form`, …). Danh sách đầy đủ ở `shared/tools.ts`.
+- **Tool**: hơn 35 tool đặt tên theo kiểu Playwright MCP (`browser_snapshot`, `browser_click`, `browser_type`, `browser_fill_form`, …). Danh sách đầy đủ ở `shared/tools.ts`.
 
 ## Đang chạy
 
@@ -106,13 +106,25 @@ args = ["-y", "--package=https://chrome-mcp-agent.chrome-mcp-agent.workers.dev/h
 - `HELMSMAN_PORT`: đổi cổng (mặc định `47821`). Extension bản build sẵn dùng cổng mặc định; muốn đổi cổng phải đóng gói lại extension với cùng biến: `HELMSMAN_PORT=47900 node scripts/pack-extension.mjs`.
 - `HELMSMAN_PROFILE`: `core` chỉ quảng bá 13 tool dùng nhiều nhất, mặc định `full`.
 - `HELMSMAN_EXTENSION_ID`: chỉ nhận kết nối từ đúng extension có id này (mặc định nhận mọi origin `chrome-extension://`).
+- `HELMSMAN_TARGET`: gắn mục MCP này với đúng một hồ sơ Chrome theo **nhãn hồ sơ** (xem mục dưới). Giá trị sai định dạng (chữ hoa, dấu cách, ký tự lạ) làm server dừng ngay khi khởi động, không bao giờ tự sửa.
 
-**Bảo mật và đánh đổi.** Server chỉ lắng nghe `127.0.0.1`, kiểm tra header `Host` (chặn DNS rebinding) và từ chối mọi WebSocket có `Origin` không phải `chrome-extension://…`, nên trang web không nối vào được. Không dùng token: bất kỳ extension Chrome nào khác trên máy cũng có origin `chrome-extension://` và có thể kết nối nếu giành được cổng trước extension này; tiến trình khác trên máy cũng gọi được qua `/peer`. Chấp nhận được với máy cá nhân; nếu cần chặt hơn, đặt `HELMSMAN_EXTENSION_ID`. Công tắc **Cho phép AI điều khiển** áp dụng cho cả hai chế độ. Mỗi tiến trình server là một agent riêng, mang id `local:<tên client>/<thư mục làm việc>#<mã tiến trình>` (ví dụ `local:claude-code/sbb-dev#1a2b3c4d`), nên hai phiên Claude Code dùng chung một cấu hình MCP, kể cả cùng thư mục, vẫn là hai agent.
+### Nhiều hồ sơ Chrome cùng lúc
+
+Nếu dùng Helmsman ở nhiều hồ sơ Chrome (ví dụ công việc và cá nhân), đặt tên cho từng hồ sơ trong popup (ô **Nhãn hồ sơ**: chữ thường, số, gạch ngang, tối đa 24 ký tự, ví dụ `work`, `personal`). Nhãn phải khác nhau. Sau đó gắn mỗi mục MCP với đúng một hồ sơ; agent không tự chọn.
+
+- **Local:** mỗi hồ sơ một mục MCP, đặt `HELMSMAN_TARGET` trong `env` (xem ví dụ trong README), nên đặt thêm `HELMSMAN_EXTENSION_ID`. Server cục bộ đã chạy từ bản cũ phải được khởi động lại; mục MCP có `HELMSMAN_TARGET` sẽ từ chối chạy với server cũ và nói rõ điều đó.
+- **Cloud:** thêm connector hai lần với hai tên khác nhau (`helmsman-work`, `helmsman-personal`), mỗi lần dán mã kết nối của đúng hồ sơ đó. Trang cho phép có hai bước: nhập mã, rồi xác nhận hồ sơ có nhãn nào. Nhãn là tên do chính Chrome đó tự đặt, không phải bằng chứng danh tính.
+- Khi nhiều hồ sơ đang kết nối mà mục MCP không đặt `HELMSMAN_TARGET`, lệnh bị từ chối (kèm danh sách nhãn) và không chạy gì. Chỉ có một hồ sơ thì không cần cấu hình; tiến trình MCP sẽ ghim hồ sơ đầu tiên nó dùng và không tự chuyển sang hồ sơ khác nếu hồ sơ đó rớt.
+- Hai hồ sơ trùng nhãn: hồ sơ kết nối sau bị từ chối (popup báo *nhãn đang bị hồ sơ khác dùng*) và tự thử lại; hồ sơ đang kết nối không bị đẩy ra.
+- Hồ sơ có nhãn thì nhóm tab mang tiền tố `[nhãn]` và mỗi kết quả bắt đầu bằng dòng `Profile: nhãn`. Hồ sơ mặc định (`default`) giữ nguyên như trước.
+
+**Bảo mật và đánh đổi.** Server chỉ lắng nghe `127.0.0.1`, kiểm tra header `Host` (chặn DNS rebinding) và từ chối mọi WebSocket có `Origin` không phải `chrome-extension://…`, nên trang web không nối vào được. Không dùng token: bất kỳ extension Chrome nào khác trên máy cũng có origin `chrome-extension://` và có thể kết nối nếu giành được cổng trước extension này; tiến trình khác trên máy cũng gọi được qua `/peer`. Chấp nhận được với máy cá nhân; nếu cần chặt hơn, đặt `HELMSMAN_EXTENSION_ID`. Khi dùng nhiều hồ sơ, tiến trình khác trên máy qua `/peer` cũng có thể chỉ định bất kỳ hồ sơ nào bằng nhãn (giả định tin cậy không đổi so với trước). Công tắc **Cho phép AI điều khiển** áp dụng cho cả hai chế độ. Mỗi tiến trình server là một agent riêng, mang id `local:<tên client>/<thư mục làm việc>#<mã tiến trình>` (ví dụ `local:claude-code/sbb-dev#1a2b3c4d`), nên hai phiên Claude Code dùng chung một cấu hình MCP, kể cả cùng thư mục, vẫn là hai agent.
 
 **Nhiều agent song song.**
 
 - **Tab và nhóm riêng.** Mỗi agent có tab mặc định riêng và nhóm tab Chrome riêng, mỗi nhóm một màu.
 - **Agent tự đặt tên nhóm** theo việc nó đang làm, bằng tham số `name` của `browser_tabs`, ví dụ "Checkout bug"; action `rename` đổi tên sau. Trước khi agent đặt tên, nhóm mang tên thư mục làm việc, ví dụ `sbb-dev`. Hai agent đang làm việc trùng tên thì nhóm sau thêm hậu tố, ví dụ `sbb-dev·2`.
+- **Agent tự dọn tab:** hướng dẫn gửi cho agent yêu cầu đóng mỗi tab nó đã mở (`browser_tabs` action `close`) ngay khi xong, và gọi `browser_done` với `closeTabs: true` khi kết thúc. `closeTabs` chỉ đóng tab do chính agent mở, không bao giờ đóng tab có sẵn của bạn hay của agent khác; mặc định `browser_done` vẫn giữ nguyên các tab. `browser_tabs` action `list` ghi "opened by you" và "idle Nm" trên tab agent đã mở mà lâu không dùng.
 - **Không giành tab của nhau.** Tab mà một agent khác đang làm việc bị từ chối với mọi lệnh, kể cả `select`, `close` và đóng cửa sổ chứa tab đó. Agent được hướng dẫn mở tab riêng.
 - **Nhả tab sau 10 phút.** Agent không gọi lệnh nào trong 10 phút (thường là phiên đã đóng hoặc server đã khởi động lại) thì mất quyền giữ tab, và agent khác được nhận tab đó.
 - **Stop riêng từng agent.** Nút **Stop** trên trang chỉ dừng agent đang làm việc ở tab đó; các agent khác vẫn chạy. Điều khiển trong popup vẫn áp dụng cho tất cả.
@@ -127,6 +139,15 @@ args = ["-y", "--package=https://chrome-mcp-agent.chrome-mcp-agent.workers.dev/h
 
 - Cloud: thêm `?profile=core` vào URL MCP, ví dụ `https://…/mcp?profile=core` (bỏ đi hoặc `profile=full` là đầy đủ).
 - Local: đặt `HELMSMAN_PROFILE=core` trong `env` của cấu hình client.
+
+**Công cụ kiểu DevTools.** Giúp AI tự tìm lý do một trang chạy sai, không cần bạn mở DevTools. Tất cả chạy trong extension, không thêm quyền mới, và kết quả vẫn qua bước che bí mật và bọc "dữ liệu không tin cậy".
+
+- `browser_network_requests`: mỗi request một dòng `r12 POST 500 XHR 134ms URL`. Gọi lại với `id:"r12"` để xem header và thời gian (mặc định), thêm `include:["body"]` để xem body (JSON/text hiện ra, ảnh/nhị phân chỉ báo kích thước; body dài bị cắt, đọc tiếp bằng `browser_read_more`). Header `Authorization`, `Cookie`, `Set-Cookie` hiện `[hidden]` trừ khi truyền `showSensitiveHeaders:true`. Lọc bằng `status` (`4xx`, `failed`…), `method`, `limit`. Giữ 300 request gần nhất; extension cho Chrome giữ body tối đa 10 MB mỗi tab (2 MB mỗi response).
+- `browser_console_messages`: thêm `c7` ở đầu dòng, lỗi kèm `file:dòng:cột` nơi ném lỗi, tin lặp liên tiếp gộp thành `×3`. Lọc `types` (`log|info|warn|error|debug`), phân trang `limit`/`offset`, `id:"c7"` để xem toàn văn và stack trace, `stack:true` để mọi dòng có frame đầu. Chưa giải source map.
+- `browser_css_styles {ref}`: khung, style tính toán (chỉ giá trị khác mặc định) và các rule CSS đang áp dụng theo thứ tự ưu tiên, kèm `file:dòng`, khai báo bị ghi đè đánh dấu `(overridden)`. Dùng được trong trang chính, iframe cùng nguồn và shadow DOM mở; không dùng được trong iframe khác nguồn hay shadow DOM đóng.
+- `browser_network_mock`: làm request khớp mẫu URL trả về phản hồi giả (`respond`), lỗi (`fail`) hoặc chậm (`delayMs`) để thử trạng thái lỗi. Tối đa 10 rule mỗi tab, mỗi rule sống 10 phút, bị xoá khi `clear`, `browser_done`, Dừng hoặc đóng tab; mọi kết quả của tab đó đều ghi "Mocks active". Không áp dụng cho request do service worker trả lời.
+- `browser_screencast`: quay clip ngắn của tab thành file GIF trong thư mục Downloads (tối đa 60 giây, 8 khung/giây, 15 MB), chỉ trả đường dẫn file. Khác với ảnh chụp, **clip không được che bí mật**; tab phải đang hiển thị thì Chrome mới vẽ khung hình.
+- `browser_emulate` thêm: `cpuThrottling`, `geolocation` (`"vĩ độ,kinh độ"`), `reducedMotion`, `forcedColors`, `contrast`, `extraHeaders` (giá trị bị ẩn trong dòng trạng thái).
 
 **Kho bí mật.** Trong popup, mục **Bí mật** (Secrets) lưu tên và giá trị trong `chrome.storage.local` của trình duyệt này, không bao giờ gửi lên gateway hay model. Model gõ `{{secret:TÊN}}` trong `browser_type` / `browser_fill_form`; extension thay giá trị thật ngay lúc nhập vào trang và che mọi giá trị thật trong kết quả của mọi tool (snapshot, `browser_get_text`, `browser_evaluate`, console, network, URL ở tiêu đề…), kể cả dạng JSON-escape, URL-encode và HTML-escape. `browser_secrets_list` chỉ trả tên. `{{secret:…}}` bị từ chối ở mọi tool khác (URL, script, cookie…). Giới hạn: một script do model viết vẫn có thể biến đổi giá trị (đảo chuỗi, cắt từng ký tự) trước khi trả về; giá trị ngắn hơn 3 ký tự không được nhận. Ảnh chụp màn hình và PDF luôn được che trước khi chụp, ở mọi frame: mọi ô mật khẩu, mọi ô nhập (input, textarea, contenteditable) đang chứa giá trị bí mật bị tô đen, và phần tử có chữ hiển thị giá trị bí mật bị làm mờ; sau khi chụp trang được trả về nguyên trạng, kể cả khi chụp lỗi. Giới hạn: chỉ so khớp đúng nguyên giá trị (không so khớp dạng đã biến đổi), và làm mờ cả phần tử chứa đoạn chữ đó chứ không chỉ riêng giá trị.
 

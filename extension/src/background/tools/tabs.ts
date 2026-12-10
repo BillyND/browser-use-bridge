@@ -1,7 +1,7 @@
 // browser_tabs: list, open, select and close tabs. Every agent works in its own tab group.
 
 import { attach, send, sessionOf } from '../cdp';
-import { assertNotHeld, defaultTabOf, nameOf, ownerLabel, rename, withClaimLock } from './agents';
+import { assertNotHeld, defaultTabOf, nameOf, openedBy, ownerLabel, rename, tabIdleMs, withClaimLock } from './agents';
 import { claimTab, openAgentTab, pageHeader, waitForLoad } from './tab';
 import { freeTool, text, ToolError, TrustedError } from './types';
 
@@ -30,7 +30,7 @@ const CLOSE_WAIT_MS = 4000;
  * chrome.tabs.remove waits for that answer, possibly forever; a frozen page never answers at all.
  * Closing was asked for, so a "Leave site?" dialog is accepted; anything else ends in a clear error.
  */
-async function closeTab(tabId: number): Promise<void> {
+export async function closeTab(tabId: number): Promise<void> {
   const removed = chrome.tabs.remove(tabId);
   if (await settlesWithin(removed, 1000)) return;
   // Still open: look for the dialog (attaching enables the Page domain that reports it).
@@ -41,6 +41,13 @@ async function closeTab(tabId: number): Promise<void> {
   // The dialog text comes from the page, so that error is not a trusted one.
   if (dialog) throw new ToolError(`Tab ${tabId} did not close: it shows a ${dialog.type} dialog ("${dialog.message}"). Answer it with browser_handle_dialog, then close the tab again.`);
   throw new TrustedError(`Tab ${tabId} did not close: the page is not responding. Check it with browser_tabs "list"; Chrome may close it later on its own.`);
+}
+
+/** "idle 12m" for one of the agent's own tabs nobody has worked in for a while: a hint to close it. */
+function idleNote(agent: string, tabId: number): string | false {
+  if (ownerLabel(tabId) === undefined || !openedBy(agent, tabId)) return false;
+  const min = Math.floor((tabIdleMs(tabId) ?? 0) / 60_000);
+  return min >= 1 && `idle ${min}m`;
 }
 
 async function groupTitles(): Promise<Map<number, string>> {
@@ -94,6 +101,8 @@ export const tabsTools = {
           t.active && 'active',
           t.id === mine && 'YOUR DEFAULT TAB',
           owner && t.id !== mine && `used by ${owner}`,
+          openedBy(ctx.agent, t.id!) && 'opened by you',
+          idleNote(ctx.agent, t.id!),
           group && `group "${group}"`,
           t.audible && 'playing audio',
           t.discarded && 'sleeping',
@@ -101,6 +110,6 @@ export const tabsTools = {
         lines.push(`  - [${t.id}] ${t.title ?? ''} — ${t.url ?? ''}${flags ? ` (${flags})` : ''}`);
       }
     }
-    return text(`${lines.join('\n')}\n\nPass tabId to any tool to work in a specific tab; calls on different tabs run in parallel. Use action "new" to open a tab of your own.`);
+    return text(`${lines.join('\n')}\n\nPass tabId to any tool to work in a specific tab; calls on different tabs run in parallel. Use action "new" to open a tab of your own; close each tab you opened (action "close") as soon as you are done with it.`);
   }),
 };

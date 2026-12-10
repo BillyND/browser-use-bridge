@@ -4,7 +4,8 @@ import { signDeviceToken, verifyDeviceToken } from './device-token';
 import type { AuthProps, Env } from './env';
 import { handleMcp } from './mcp-server';
 import { consentPage, demoPage, escapeHtml, landingPage, messagePage, privacyPage } from './pages';
-import { deviceForCode, forgetDevice, isActiveDevice, passwordRequired, registerDevice } from './pairing';
+import { deviceForCode, forgetDevice, isActiveDevice, labelForDevice, passwordRequired, registerDevice, setDeviceLabel } from './pairing';
+import { parseLabelStrict } from '../../shared/profile-label';
 
 export { DeviceHub } from './device-hub';
 
@@ -27,8 +28,8 @@ async function deviceFromBearer(request: Request, env: Env): Promise<string | nu
 
 async function extensionRegister(request: Request, env: Env): Promise<Response> {
   if (request.method === 'GET') return Response.json({ passwordRequired: passwordRequired(env) });
-  const body = (await request.json().catch(() => ({}))) as { password?: string };
-  const result = await registerDevice(env, String(body.password ?? ''));
+  const body = (await request.json().catch(() => ({}))) as { password?: string; label?: string };
+  const result = await registerDevice(env, String(body.password ?? ''), body.label);
   if (!result.ok) return Response.json(result, { status: 403 });
   return Response.json(result);
 }
@@ -45,6 +46,23 @@ async function extensionSocket(request: Request, env: Env): Promise<Response> {
   return env.HUB.get(env.HUB.idFromName(device)).fetch(new Request('https://hub/connect', { headers }));
 }
 
+/** Label updates allowed per device per minute; a label changes rarely, so this only stops a runaway client. */
+const MAX_LABEL_WRITES_PER_MINUTE = 6;
+
+async function extensionLabel(request: Request, env: Env): Promise<Response> {
+  if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
+  const device = await deviceFromBearer(request, env);
+  if (!device) return new Response('Unauthorized', { status: 401 });
+  const body = (await request.json().catch(() => ({}))) as { label?: unknown };
+  if (!parseLabelStrict(body.label)) return Response.json({ error: 'invalid_label' }, { status: 400 });
+  const key = `label-writes:${device}`;
+  const writes = Number((await env.OAUTH_KV.get(key)) ?? 0);
+  if (writes >= MAX_LABEL_WRITES_PER_MINUTE) return new Response('Too many requests', { status: 429 });
+  const written = await setDeviceLabel(env, device, body.label);
+  if (written) await env.OAUTH_KV.put(key, String(writes + 1), { expirationTtl: 60 });
+  return new Response(null, { status: written ? 200 : 204 });
+}
+
 // ---------- MCP authorization: the user proves which Chrome is theirs with its connection code
 
 async function authorize(request: Request, env: Env): Promise<Response> {
@@ -57,12 +75,15 @@ async function authorize(request: Request, env: Env): Promise<Response> {
   }
   const form = await request.formData();
   const handle = String(form.get('handle') ?? '');
-  if (form.get('decision') !== 'approve') {
+  const decision = form.get('decision');
+  if (decision !== 'approve' && decision !== 'check') {
     const denied = await oauth.denyConsent(request, handle);
     denied.headers.set('Location', denied.redirectTo);
     return new Response(null, { status: 302, headers: denied.headers });
   }
 
+  // Step 1 ("check") proves the code and shows which Chrome profile it belongs to; step 2 ("approve") grants.
+  // Both run under the same wrong-code limiter, and a wrong code never reveals a label.
   const ip = request.headers.get('cf-connecting-ip') ?? 'local';
   const triesKey = `code-tries:${ip}`;
   const tries = Number((await env.OAUTH_KV.get(triesKey)) ?? 0);
@@ -82,6 +103,18 @@ async function authorize(request: Request, env: Env): Promise<Response> {
       error: 'Mã kết nối không đúng. Mở extension Helmsman để xem lại mã của bạn.',
     };
     return html(consentPage(view), undefined, 400);
+  }
+
+  if (decision === 'check') {
+    const view = {
+      clientName: String(form.get('client_name') ?? 'ChatGPT'),
+      redirectHost: String(form.get('redirect_host') ?? ''),
+      redirectIsLoopback: form.get('redirect_loopback') === '1',
+      clientDomain: String(form.get('client_domain') ?? '') || undefined,
+      handle,
+      confirm: { code: String(form.get('code') ?? ''), label: (await labelForDevice(env, device)) ?? undefined },
+    };
+    return html(consentPage(view));
   }
 
   const approved = await oauth.approveConsent(request, handle);
@@ -123,6 +156,8 @@ const defaultHandler: ExportedHandler<Env> = {
           const device = await deviceFromBearer(request, env);
           return device ? Response.json({ ok: true }) : new Response('Unauthorized', { status: 401 });
         }
+        case '/ext/label':
+          return await extensionLabel(request, env);
         case '/ext/forget': {
           const device = await deviceFromBearer(request, env);
           if (device) await forgetDevice(env, device);

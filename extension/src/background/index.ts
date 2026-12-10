@@ -4,14 +4,16 @@ import type { RuntimeMessage } from '../messages';
 import { detach, detachAll, installCdpListeners } from './cdp';
 import { cloud, local, onCallCancelled, onToolCall, setLocalMode } from './connection';
 import { handleFrameIdentified } from './frames';
+import { withProfileLine } from './profile-line';
+import { isDefaultLabel, suggestLabelFromEmail } from '../../../shared/profile-label';
 import type { ToolContent } from '../../../shared/protocol';
 import { answer, pendingPrompts } from './policy/approvals';
 import { failureText } from './policy/guard';
 import { OPEN_TAG } from './policy/untrusted';
-import { GATEWAY_URL, clearActivity, getAccount, getAgentTab, logActivity, notify, popupState, setAccount, setPaused, setStatus, state } from './state';
+import { GATEWAY_URL, labelLoaded, profile, clearActivity, getAccount, getAgentTab, logActivity, notify, popupState, setAccount, setPaused, setProfileLabel, setStatus, state } from './state';
 import { DEFAULT_AGENT } from './tools/agent-id';
 import { clearAgentStops, stopAgent } from './tools/agent-stop';
-import { agentsReady, lastOwnerOf, nameOf, tabsOf } from './tools/agents';
+import { agentsReady, lastOwnerOf, nameOf, retitleAll, tabsOf } from './tools/agents';
 import { hideAgentBar, runTool, showAgentBar, type ToolResult } from './tools';
 import { TrustedError } from './tools/types';
 
@@ -45,7 +47,7 @@ onToolCall(async (msg, endpoint) => {
       audit: { outcome: 'error' },
     }))
     .finally(() => running.delete(msg.id));
-  endpoint.send({ type: 'result', id: msg.id, content: result.content, isError: result.isError });
+  endpoint.send({ type: 'result', id: msg.id, content: withProfileLine(profile.label, result.content, result.isError), isError: result.isError });
   await logActivity({
     t: started,
     tool: msg.tool,
@@ -64,15 +66,28 @@ function summaryOf(content: ToolContent[]): string {
   return (body.split('\n').find((l) => l.trim()) ?? 'screenshot').slice(0, 140);
 }
 
+/** Tells the gateway this profile's label, so the consent page can show it next to the connection code. Best effort. */
+async function pushLabel(): Promise<void> {
+  const account = await getAccount();
+  if (!account) return;
+  await labelLoaded;
+  await fetch(`${GATEWAY_URL}/ext/label`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${account.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ label: profile.label }),
+  }).catch(() => {});
+}
+
 /** Registers this Chrome with the gateway and gets its connection code. */
 async function register(password = ''): Promise<void> {
+  await labelLoaded;
   setStatus('connecting');
   let res: Response;
   try {
     res = await fetch(`${GATEWAY_URL}/ext/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password }),
+      body: JSON.stringify({ password, label: profile.label }),
     });
   } catch {
     setStatus('signed-out', 'network');
@@ -87,6 +102,16 @@ async function register(password = ''): Promise<void> {
   state.needsPassword = false;
   await setAccount({ token: body.token, code: body.code });
   await cloud.reconnectNow();
+}
+
+/** The user renamed this profile: store it, let running calls finish, then tell the local hub under the new name. */
+async function changeLabel(raw: string): Promise<void> {
+  if (!(await setProfileLabel(raw))) return;
+  void pushLabel();
+  void retitleAll().catch(() => {});
+  const deadline = Date.now() + 30_000;
+  while (running.size > 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 200));
+  await local.reconnectNow();
 }
 
 /** Window after Stop during which new calls are refused, so the agent drops its queued steps. */
@@ -187,8 +212,31 @@ chrome.runtime.onMessage.addListener((msg: RuntimeMessage, _sender, sendResponse
     case 'set-local':
       void setLocalMode(msg.enabled);
       return false;
+    case 'set-label':
+      void changeLabel(msg.label);
+      return false;
   }
   return false;
+});
+
+/**
+ * The popup closes the moment Chrome shows the permission prompt, so what happens after "Allow" lives here.
+ * A click on "Suggest from Google account" (flagged by the popup) replaces the label; a grant from anywhere else
+ * (the extension's details page) only fills in a label the user never chose.
+ */
+chrome.permissions.onAdded.addListener(async (added) => {
+  if (!added.permissions?.includes('identity.email')) return;
+  const { suggestLabelClick } = await chrome.storage.session.get('suggestLabelClick');
+  await chrome.storage.session.remove('suggestLabelClick');
+  await labelLoaded;
+  if (!suggestLabelClick && !isDefaultLabel(profile.label)) return;
+  try {
+    const { email } = await chrome.identity.getProfileUserInfo({ accountStatus: chrome.identity.AccountStatus.ANY });
+    const label = suggestLabelFromEmail(email);
+    if (label) await changeLabel(label);
+  } catch {
+    // No Google account on this profile: the label stays as it is.
+  }
 });
 
 chrome.runtime.onInstalled.addListener(async (details) => {
@@ -216,3 +264,5 @@ void chrome.alarms.get(KEEPALIVE_ALARM).then((a) => {
   if (!a) void chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 0.5 });
 });
 connectAll();
+void pushLabel(); // keeps the label's expiry fresh and covers a label set before this build
+

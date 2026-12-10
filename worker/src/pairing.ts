@@ -3,6 +3,7 @@
 // the consent page when ChatGPT connects. The code is what ties a ChatGPT
 // account to one Chrome.
 
+import { DEFAULT_LABEL, parseLabelStrict } from '../../shared/profile-label';
 import { signDeviceToken } from './device-token';
 import type { Env } from './env';
 
@@ -36,9 +37,13 @@ export function passwordRequired(env: Env): boolean {
   return !!env.ACCESS_PASSWORD;
 }
 
+/** A profile label is only a convenience for the consent page, so it expires unless the extension keeps refreshing it. */
+const LABEL_TTL_SECONDS = 30 * 24 * 3600;
+
 export async function registerDevice(
   env: Env,
   password: string,
+  label?: unknown,
 ): Promise<{ ok: true; token: string; code: string } | { ok: false; error: 'password_required' | 'wrong_password' }> {
   if (env.ACCESS_PASSWORD) {
     if (!password) return { ok: false, error: 'password_required' };
@@ -46,7 +51,12 @@ export async function registerDevice(
   }
   const device = crypto.randomUUID();
   const code = newCode();
-  await Promise.all([env.OAUTH_KV.put(`pair:${code}`, device), env.OAUTH_KV.put(`device:${device}`, code)]);
+  const profileLabel = parseLabelStrict(label);
+  await Promise.all([
+    env.OAUTH_KV.put(`pair:${code}`, device),
+    env.OAUTH_KV.put(`device:${device}`, code),
+    profileLabel ? env.OAUTH_KV.put(`label:${device}`, profileLabel, { expirationTtl: LABEL_TTL_SECONDS }) : undefined,
+  ]);
   return { ok: true, token: await signDeviceToken(env.TOKEN_SECRET, device), code };
 }
 
@@ -59,10 +69,33 @@ export async function isActiveDevice(env: Env, device: string): Promise<boolean>
   return (await env.OAUTH_KV.get(`device:${device}`)) !== null;
 }
 
+/**
+ * Records the name the user gave this Chrome profile. It is self-asserted (shown on the consent page as "a name
+ * chosen by that Chrome"), so it only needs to be well-formed. Always rewrites, which also refreshes the expiry.
+ */
+export async function setDeviceLabel(env: Env, device: string, label: unknown): Promise<boolean> {
+  const next = parseLabelStrict(label);
+  if (!next || !(await isActiveDevice(env, device))) return false;
+  await env.OAUTH_KV.put(`label:${device}`, next, { expirationTtl: LABEL_TTL_SECONDS });
+  return true;
+}
+
+/** The label of a device, or null when it has none or has been forgotten. */
+export async function labelForDevice(env: Env, device: string): Promise<string | null> {
+  if (!(await isActiveDevice(env, device))) return null;
+  return env.OAUTH_KV.get(`label:${device}`);
+}
+
+export { DEFAULT_LABEL };
+
 /** Signing out of the extension retires its code, so ChatGPT links made with it stop working. */
 export async function forgetDevice(env: Env, device: string): Promise<void> {
   const code = await env.OAUTH_KV.get(`device:${device}`);
-  await Promise.all([code ? env.OAUTH_KV.delete(`pair:${code}`) : undefined, env.OAUTH_KV.delete(`device:${device}`)]);
+  await Promise.all([
+    code ? env.OAUTH_KV.delete(`pair:${code}`) : undefined,
+    env.OAUTH_KV.delete(`device:${device}`),
+    env.OAUTH_KV.delete(`label:${device}`),
+  ]);
   // Revoking the grants makes every AI client's token for this Chrome fail with 401 (as KV propagates),
   // and the device's own object refuses tool calls at once.
   await Promise.all([revokeGrants(env, device), env.HUB.get(env.HUB.idFromName(device)).forget()]);
