@@ -52,7 +52,7 @@ const NOT_CONNECTED =
   'Chrome is not connected to the local server. Ask the user to open Chrome, click the Helmsman icon and turn on "Local mode".';
 
 export interface Bridge {
-  call(tool: string, args: Record<string, unknown>, timeoutMs: number, safeToRepeat: boolean, agent: string): Promise<CallResult>;
+  call(tool: string, args: Record<string, unknown>, timeoutMs: number, safeToRepeat: boolean, agent: string, profile?: string): Promise<CallResult>;
   close(): void;
 }
 
@@ -391,11 +391,12 @@ export function startBridge({ port, extensionId, target, log }: BridgeOptions): 
   const self: Caller = {};
 
   return {
-    async call(tool, args, timeoutMs, safeToRepeat, agent) {
+    async call(tool, args, timeoutMs, safeToRepeat, agent, profile) {
+      const callTarget = target ?? profile;
       const mode = await settled();
-      if (mode === 'hub') return hubCall(self, { tool, args, agent, timeoutMs, safeToRepeat, target }, false);
+      if (mode === 'hub') return hubCall(self, { tool, args, agent, timeoutMs, safeToRepeat, target: callTarget }, false);
       if (peerBlocked) return errorResult(peerBlocked);
-      if (mode === 'peer') return peerRelay.call(tool, args, timeoutMs, safeToRepeat, agent, target);
+      if (mode === 'peer') return peerRelay.call(tool, args, timeoutMs, safeToRepeat, agent, callTarget);
       return errorResult(NOT_CONNECTED);
     },
     close() {

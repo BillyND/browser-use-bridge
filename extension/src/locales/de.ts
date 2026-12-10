@@ -35,8 +35,6 @@ export const de: Strings = {
   profileLabel: 'Profilbezeichnung',
   profileLabelHint: 'Benenne dieses Chrome-Profil, wenn du Helmsman in mehreren Profilen nutzt (Buchstaben, Ziffern, Bindestriche).',
   'status_label-in-use': 'Diese Bezeichnung wird von einem anderen Chrome-Profil verwendet. Wähle eine andere.',
-  suggestLabel: 'Aus Google-Konto vorschlagen',
-  suggestLabelNone: 'In diesem Chrome-Profil ist kein Google-Konto angemeldet.',
   err_offline: 'Keine Internetverbindung.',
   err_revoked: 'Dieses Chrome wurde getrennt. Verbinde es erneut.',
   err_replaced: 'Von einem anderen Chrome verbunden.',

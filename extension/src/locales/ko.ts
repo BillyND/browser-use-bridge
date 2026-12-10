@@ -35,8 +35,6 @@ export const ko: Strings = {
   profileLabel: '프로필 라벨',
   profileLabelHint: '여러 프로필에서 Helmsman을 쓴다면 이 Chrome 프로필에 이름을 지정하세요(영문, 숫자, 하이픈).',
   'status_label-in-use': '이 라벨은 다른 Chrome 프로필에서 사용 중입니다. 다른 라벨을 고르세요.',
-  suggestLabel: 'Google 계정으로 제안',
-  suggestLabelNone: '이 Chrome 프로필에 로그인된 Google 계정이 없습니다.',
   err_offline: '인터넷에 연결되지 않았습니다.',
   err_revoked: '이 Chrome의 연결이 해제되었습니다. 다시 연결하세요.',
   err_replaced: '다른 Chrome에서 연결되었습니다.',

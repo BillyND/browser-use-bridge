@@ -35,8 +35,6 @@ export const ru: Strings = {
   profileLabel: 'Метка профиля',
   profileLabelHint: 'Дайте имя этому профилю Chrome, если используете Helmsman в нескольких профилях (буквы, цифры, дефисы).',
   'status_label-in-use': 'Эта метка уже используется другим профилем Chrome. Выберите другую.',
-  suggestLabel: 'Предложить по аккаунту Google',
-  suggestLabelNone: 'В этом профиле Chrome нет входа в аккаунт Google.',
   err_offline: 'Нет подключения к интернету.',
   err_revoked: 'Этот Chrome отключён. Подключите его снова.',
   err_replaced: 'Выполнено подключение из другого Chrome.',

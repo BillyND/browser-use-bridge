@@ -6,7 +6,6 @@ import { PendingPrompts } from './pending-prompts';
 import { SecretsSection } from './secrets-section';
 import { Badge, Button, Card, Collapsible, Input } from './ui/components';
 import { localSnippet } from '../../../shared/local-config';
-import { suggestLabelFromEmail } from '../../../shared/profile-label';
 import { Icon } from './ui/icons';
 import { PrefsMenu } from './ui/prefs-menu';
 import { post, send } from './send';
@@ -69,7 +68,6 @@ function CodeBox({ id, value, label }: { id: string; value: string; label: strin
 function ProfileLabel({ s, lang }: { s: PopupState; lang: Lang }) {
   const [draft, setDraft] = useState(s.label);
   const [editing, setEditing] = useState(false);
-  const [noAccount, setNoAccount] = useState(false);
   useEffect(() => {
     if (!editing) setDraft(s.label);
   }, [s.label, editing]);
@@ -78,26 +76,6 @@ function ProfileLabel({ s, lang }: { s: PopupState; lang: Lang }) {
     const next = draft.trim();
     if (next && next !== s.label) post({ type: 'set-label', label: next });
     else setDraft(s.label);
-  };
-  // The email permission is optional, so Chrome asks only now, on the user's click, and never at install or update.
-  const suggest = async () => {
-    setNoAccount(false);
-    try {
-      const perms: chrome.permissions.Permissions = { permissions: ['identity', 'identity.email'] };
-      if (!(await chrome.permissions.contains(perms))) {
-        // Chrome closes this popup when its prompt opens, so the background finishes the job after "Allow".
-        await chrome.storage.session.set({ suggestLabelClick: true });
-        if (!(await chrome.permissions.request(perms))) await chrome.storage.session.remove('suggestLabelClick');
-        return;
-      }
-      const { email } = await chrome.identity.getProfileUserInfo({ accountStatus: chrome.identity.AccountStatus.ANY });
-      const label = suggestLabelFromEmail(email);
-      if (!label) return setNoAccount(true);
-      setDraft(label);
-      if (label !== s.label) post({ type: 'set-label', label });
-    } catch {
-      setNoAccount(true);
-    }
   };
   return (
     <Card>
@@ -115,11 +93,8 @@ function ProfileLabel({ s, lang }: { s: PopupState; lang: Lang }) {
         />
       </label>
       <div className="mt-1 text-[12px] text-muted-foreground">
-        {t(lang, noAccount ? 'suggestLabelNone' : s.local.status === 'label-in-use' ? 'status_label-in-use' : 'profileLabelHint')}
+        {t(lang, s.local.status === 'label-in-use' ? 'status_label-in-use' : 'profileLabelHint')}
       </div>
-      <button type="button" className="mt-1 text-[12px] text-primary hover:underline" onClick={() => void suggest()}>
-        {t(lang, 'suggestLabel')}
-      </button>
     </Card>
   );
 }
@@ -231,7 +206,7 @@ function App() {
           </Card>
 
           {error && s.status !== 'connected' && <p className="text-[13px] text-destructive">{error}</p>}
-          {s.status === 'replaced' && (
+          {(s.status === 'replaced' || s.local.status === 'replaced') && (
             <Button id="use-here" className="w-full" onClick={() => post({ type: 'reconnect' })}>
               {tr('useHere')}
             </Button>

@@ -5,7 +5,6 @@ import { detach, detachAll, installCdpListeners } from './cdp';
 import { cloud, local, onCallCancelled, onToolCall, setLocalMode } from './connection';
 import { handleFrameIdentified } from './frames';
 import { withProfileLine } from './profile-line';
-import { isDefaultLabel, suggestLabelFromEmail } from '../../../shared/profile-label';
 import type { ToolContent } from '../../../shared/protocol';
 import { answer, pendingPrompts } from './policy/approvals';
 import { failureText } from './policy/guard';
@@ -208,6 +207,7 @@ chrome.runtime.onMessage.addListener((msg: RuntimeMessage, _sender, sendResponse
       return false;
     case 'reconnect':
       void cloud.reconnectNow();
+      void local.reconnectNow();
       return false;
     case 'set-local':
       void setLocalMode(msg.enabled);
@@ -217,26 +217,6 @@ chrome.runtime.onMessage.addListener((msg: RuntimeMessage, _sender, sendResponse
       return false;
   }
   return false;
-});
-
-/**
- * The popup closes the moment Chrome shows the permission prompt, so what happens after "Allow" lives here.
- * A click on "Suggest from Google account" (flagged by the popup) replaces the label; a grant from anywhere else
- * (the extension's details page) only fills in a label the user never chose.
- */
-chrome.permissions.onAdded.addListener(async (added) => {
-  if (!added.permissions?.includes('identity.email')) return;
-  const { suggestLabelClick } = await chrome.storage.session.get('suggestLabelClick');
-  await chrome.storage.session.remove('suggestLabelClick');
-  await labelLoaded;
-  if (!suggestLabelClick && !isDefaultLabel(profile.label)) return;
-  try {
-    const { email } = await chrome.identity.getProfileUserInfo({ accountStatus: chrome.identity.AccountStatus.ANY });
-    const label = suggestLabelFromEmail(email);
-    if (label) await changeLabel(label);
-  } catch {
-    // No Google account on this profile: the label stays as it is.
-  }
 });
 
 chrome.runtime.onInstalled.addListener(async (details) => {

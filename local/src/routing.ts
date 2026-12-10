@@ -26,7 +26,7 @@ export const notConnectedText = (label: string, connected: string[]): string =>
 
 export const manyProfilesText = (connected: string[]): string =>
   `Several Chrome profiles are connected (${list(connected)}) and this MCP entry does not say which to use, so nothing was run. ` +
-  `Ask the user to set HELMSMAN_TARGET to one of them in this MCP server's env.`;
+  `Call browser_tabs with profile set to one of them to choose where to work (it is remembered for this session), or ask the user to set HELMSMAN_TARGET in this MCP server's env.`;
 
 export const legacyPeerText = (connected: string[]): string =>
   `Several Chrome profiles are connected (${list(connected)}) but this MCP entry runs an older Helmsman that cannot choose one, so nothing was run. ` +

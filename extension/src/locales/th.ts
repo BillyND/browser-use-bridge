@@ -35,8 +35,6 @@ export const th: Strings = {
   profileLabel: 'ป้ายชื่อโปรไฟล์',
   profileLabelHint: 'ตั้งชื่อโปรไฟล์ Chrome นี้หากคุณใช้ Helmsman หลายโปรไฟล์ (ตัวอักษร ตัวเลข ขีดกลาง)',
   'status_label-in-use': 'ป้ายชื่อนี้ถูกใช้โดยโปรไฟล์ Chrome อื่นแล้ว โปรดเลือกชื่ออื่น',
-  suggestLabel: 'แนะนำจากบัญชี Google',
-  suggestLabelNone: 'โปรไฟล์ Chrome นี้ยังไม่ได้ลงชื่อเข้าใช้บัญชี Google',
   err_offline: 'ไม่มีการเชื่อมต่ออินเทอร์เน็ต',
   err_revoked: 'Chrome นี้ถูกตัดการเชื่อมต่อแล้ว เชื่อมต่ออีกครั้ง',
   err_replaced: 'เชื่อมต่อจาก Chrome อื่นแล้ว',
