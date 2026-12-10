@@ -35,8 +35,6 @@ export const fr: Strings = {
   profileLabel: 'Libellé du profil',
   profileLabelHint: 'Nommez ce profil Chrome si vous utilisez Helmsman dans plusieurs profils (lettres, chiffres, tirets).',
   'status_label-in-use': 'Ce libellé est déjà utilisé par un autre profil Chrome. Choisissez-en un autre.',
-  suggestLabel: 'Suggérer depuis le compte Google',
-  suggestLabelNone: 'Aucun compte Google n’est connecté dans ce profil Chrome.',
   err_offline: 'Pas de connexion Internet.',
   err_revoked: 'Ce Chrome a été déconnecté. Reconnectez-le.',
   err_replaced: 'Connecté depuis un autre Chrome.',

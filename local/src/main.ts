@@ -37,8 +37,19 @@ const instance = randomUUID().slice(0, 8);
 const agentId = () => localAgentId(server.server.getClientVersion()?.name ?? 'local', process.cwd(), os.homedir(), instance);
 
 // HELMSMAN_PROFILE=core advertises only the most-used tools (smaller tool list); anything else means full.
+// Without HELMSMAN_TARGET the agent picks the profile once with browser_tabs { profile }; it then sticks for this process.
+let chosenProfile: string | undefined;
 const server = toolsServerFactory()(
-  (tool, args, timeoutMs, safeToRepeat) => bridge.call(tool, args, timeoutMs, safeToRepeat, agentId()),
+  async (tool, args, timeoutMs, safeToRepeat) => {
+    if (tool === 'browser_tabs' && args.profile !== undefined) {
+      const { profile: raw, ...rest } = args;
+      const picked = typeof raw === 'string' ? parseLabelStrict(raw) : undefined;
+      if (!picked) return { content: [{ type: 'text', text: `'${String(raw)}' is not a valid profile label (lowercase letters, digits and dashes).` }], isError: true };
+      if (!target) chosenProfile = picked;
+      args = rest;
+    }
+    return bridge.call(tool, args, timeoutMs, safeToRepeat, agentId(), chosenProfile);
+  },
   parseProfile(process.env.HELMSMAN_PROFILE),
 );
 

@@ -35,8 +35,6 @@ export const id: Strings = {
   profileLabel: 'Label profil',
   profileLabelHint: 'Beri nama profil Chrome ini jika Anda memakai Helmsman di beberapa profil (huruf, angka, tanda hubung).',
   'status_label-in-use': 'Label ini dipakai profil Chrome lain. Pilih label yang berbeda.',
-  suggestLabel: 'Sarankan dari akun Google',
-  suggestLabelNone: 'Tidak ada akun Google yang masuk di profil Chrome ini.',
   err_offline: 'Tidak ada koneksi internet.',
   err_revoked: 'Chrome ini telah diputuskan. Hubungkan lagi.',
   err_replaced: 'Terhubung dari Chrome lain.',

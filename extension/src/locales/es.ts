@@ -35,8 +35,6 @@ export const es: Strings = {
   profileLabel: 'Etiqueta del perfil',
   profileLabelHint: 'Pon un nombre a este perfil de Chrome si usas Helmsman en varios perfiles (letras, números y guiones).',
   'status_label-in-use': 'Otro perfil de Chrome ya usa esta etiqueta. Elige otra.',
-  suggestLabel: 'Sugerir desde la cuenta de Google',
-  suggestLabelNone: 'Este perfil de Chrome no tiene ninguna cuenta de Google iniciada.',
   err_offline: 'No hay conexión a Internet.',
   err_revoked: 'Este Chrome se desconectó. Conéctalo de nuevo.',
   err_replaced: 'Conectado desde otro Chrome.',

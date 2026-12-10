@@ -208,7 +208,8 @@ describe('DevTools-style tools in the catalog', () => {
     ]);
     // Characters of tools/list: core was 14253 before the DevTools tools and grew by ~200 on purpose for the close-your-tabs guidance (browser_done closeTabs); full was 31303 and is 38855 with them.
     // Raise the full budget on purpose when adding tools, so growth is always a visible decision.
-    expect(JSON.stringify(toolsForProfile('core')).length).toBeLessThanOrEqual(14500);
+    // 14600: browser_tabs gained an optional `profile` argument (agent picks the Chrome profile when several are connected).
+    expect(JSON.stringify(toolsForProfile('core')).length).toBeLessThanOrEqual(14600);
     expect(JSON.stringify(toolsForProfile('full')).length).toBeLessThanOrEqual(40_000);
   });
 });

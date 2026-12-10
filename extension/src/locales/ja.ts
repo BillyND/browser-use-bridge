@@ -35,8 +35,6 @@ export const ja: Strings = {
   profileLabel: 'プロファイルのラベル',
   profileLabelHint: '複数のプロファイルで Helmsman を使う場合は、この Chrome プロファイルに名前を付けてください（英数字とハイフン）。',
   'status_label-in-use': 'このラベルは別の Chrome プロファイルで使われています。別のラベルにしてください。',
-  suggestLabel: 'Google アカウントから提案',
-  suggestLabelNone: 'この Chrome プロファイルは Google アカウントにログインしていません。',
   err_offline: 'インターネットに接続されていません。',
   err_revoked: 'この Chrome は切断されました。もう一度接続してください。',
   err_replaced: '別の Chrome から接続されました。',

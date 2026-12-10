@@ -48,6 +48,7 @@ export const TOOLS: ToolDef[] = [
         action: { type: 'string', enum: ['list', 'new', 'close', 'select', 'rename'] },
         name: { type: 'string', maxLength: 60, description: 'Title of your tab group: a few words naming your task, in the user\'s language (e.g. "Checkout bug"), at most 24 characters (longer is cut). Accepted with any action; required for "rename". A name another agent already uses gets a "·2" suffix.' },
         tabId: { type: 'integer', description: 'Required for close and select.' },
+        profile: { type: 'string', maxLength: 24, description: 'Chrome profile label; only when asked (several connected).' },
         url: { type: 'string', description: 'URL to open with "new".' },
         activate: { type: 'boolean', default: false, description: 'With "new" or "select": also bring the tab to the front of the browser (off by default so other agents and the user are not disturbed).' },
       },

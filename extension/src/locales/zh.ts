@@ -35,8 +35,6 @@ export const zh: Strings = {
   profileLabel: '配置文件标签',
   profileLabelHint: '如果你在多个配置文件中使用 Helmsman，请为此 Chrome 配置文件命名（字母、数字、连字符）。',
   'status_label-in-use': '此标签已被另一个 Chrome 配置文件使用，请换一个。',
-  suggestLabel: '根据 Google 账号建议',
-  suggestLabelNone: '此 Chrome 配置文件未登录 Google 账号。',
   err_offline: '没有互联网连接。',
   err_revoked: '此 Chrome 已断开连接。请重新连接。',
   err_replaced: '已从其他 Chrome 连接。',
