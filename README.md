@@ -47,6 +47,33 @@ Claude Code: `claude mcp add helmsman -- npx -y --package=https://chrome-mcp-age
 
 Cloud and local can be used at the same time.
 
+### Several Chrome profiles
+
+If you use Helmsman in more than one Chrome profile (for example work and personal), name each profile in its popup (**Profile label**: lowercase letters, digits and dashes, e.g. `work`, `personal`; labels must be different). Then bind each MCP entry to exactly one profile; the agent never chooses.
+
+- **Local mode:** one entry per profile, with `HELMSMAN_TARGET` in its `env`. Set `HELMSMAN_EXTENSION_ID` too, and restart any Helmsman local server that was started before you upgraded.
+
+  ```json
+  {
+    "mcpServers": {
+      "helmsman-work": {
+        "command": "npx",
+        "args": ["-y", "--package=https://chrome-mcp-agent.chrome-mcp-agent.workers.dev/helmsman-mcp.tgz", "helmsman-mcp"],
+        "env": { "HELMSMAN_TARGET": "work" }
+      },
+      "helmsman-personal": {
+        "command": "npx",
+        "args": ["-y", "--package=https://chrome-mcp-agent.chrome-mcp-agent.workers.dev/helmsman-mcp.tgz", "helmsman-mcp"],
+        "env": { "HELMSMAN_TARGET": "personal" }
+      }
+    }
+  }
+  ```
+
+- **Cloud mode:** add the connector twice under different names (`helmsman-work`, `helmsman-personal`) and authorize each with that profile's connection code. The consent page shows the profile label that code belongs to; check it is the profile you mean (the label is a name the Chrome chose, not proof of identity).
+
+With several profiles connected and no `HELMSMAN_TARGET`, calls fail with a message that lists the labels and run nothing. With a single profile you do not need to set anything. A named profile prefixes its tab groups (`[work] …`) and every result starts with a `Profile: work` line. Any process on the machine can still reach the local server's `/peer` endpoint, as before.
+
 ---
 
 ## What it can do
@@ -57,8 +84,9 @@ Cloud and local can be used at the same time.
 | Reading | `browser_snapshot` (accessibility tree with stable refs across all frames; full, diff, scoped or interactive-only), `browser_read_more`, `browser_get_text`, `browser_find`, `browser_extract` (links, tables, forms, headings) |
 | Acting | `browser_click`, `browser_hover`, `browser_type`, `browser_fill_form`, `browser_select_option`, `browser_press_key`, `browser_scroll`, `browser_drag`, `browser_mouse_xy` (canvas apps), `browser_select_text`, `browser_clipboard` |
 | Files and media | `browser_file_upload`, `browser_download`, `browser_screenshot` (CSS-pixel coordinates; `filename` also saves a JPEG to Downloads and returns its path, e.g. to attach to a ticket), `browser_pdf` |
-| Page state | `browser_wait_for` (text, selector, network idle), `browser_handle_dialog`, `browser_evaluate`, `browser_emulate` (device, color scheme, network), `browser_cookies`, `browser_history`, `browser_console_messages`, `browser_network_requests` |
-| Human in the loop | `browser_request_user` (last resort: a picture CAPTCHA, a code sent to the user's phone), `browser_done` (the agent ends its session: cursor, bar and Chrome's debugging bar go away at once) |
+| Page state | `browser_wait_for` (text, selector, network idle), `browser_handle_dialog`, `browser_evaluate`, `browser_emulate` (device, color scheme, reduced motion, forced colors, contrast, timezone, geolocation, CPU throttling, extra headers, network), `browser_cookies`, `browser_history` |
+| DevTools-style debugging | `browser_network_requests` (one line per request with an id; pass `id` for headers, timing and the response body), `browser_console_messages` (stack frames, type filter, paging, repeats collapsed to `×N`; `id` for the full stack), `browser_css_styles` (computed styles and the matching CSS rules with `file:line` for a snapshot ref), `browser_network_mock` (fake, fail or delay requests of one tab to test error states), `browser_screencast` (record a short GIF of a tab to Downloads) |
+| Human in the loop | `browser_request_user` (last resort: a picture CAPTCHA, a code sent to the user's phone), `browser_done` (the agent ends its session: cursor, bar and Chrome's debugging bar go away at once; with `closeTabs: true` it also closes the tabs it opened itself, never yours) |
 | Power features | `browser_secrets_list` (vault: the model types `{{secret:NAME}}` and never sees the value), `browser_workflow` (record and replay, also exposed as MCP prompts) |
 
 How it works:
@@ -81,6 +109,7 @@ Everything is enforced in the extension, so it applies to every MCP client.
 - **Human handback, last resort:** `browser_request_user` is for steps only a person can do, such as a picture CAPTCHA, a code sent to your phone or a hardware key.
 - **Technical upload limit:** files over 25 MB are rejected.
 
+- **DevTools tools are bounded:** request/response headers named `Authorization`, `Cookie` and `Set-Cookie` read `[hidden]` unless asked for. `browser_network_mock` allows 10 rules per tab, each lasting 10 minutes, is cleared by `clear`, `browser_done`, Stop and tab close, and every result from a mocked tab says "Mocks active". `browser_screencast` saves GIFs only to Downloads (never returns image data) and, unlike screenshots, its clips are **not** masked.
 - **Prompt-injection hardening:** page content is wrapped as untrusted and hidden text is stripped.
 - **Secrets stay hidden:** values are redacted from every result, and screenshots and PDFs are masked.
 - **Audit log** of every call, kept locally and exportable.

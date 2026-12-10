@@ -170,6 +170,49 @@ describe('output budget', () => {
   });
 });
 
+describe('DevTools-style tools in the catalog', () => {
+  const byName = (n: string) => TOOLS.find((t) => t.name === n)!;
+  const NEW_TOOLS = ['browser_css_styles', 'browser_network_mock', 'browser_screencast'];
+
+  it('adds exactly the three new tools, with strict schemas, a tabId and the right readOnly flag', () => {
+    for (const name of NEW_TOOLS) {
+      const tool = byName(name);
+      expect(tool, name).toBeDefined();
+      expect(tool.inputSchema.additionalProperties).toBe(false);
+      expect(tool.inputSchema.properties).toHaveProperty('tabId');
+      expect(tool.timeoutMs).toBeGreaterThan(0);
+    }
+    expect(byName('browser_css_styles').readOnly).toBe(true);
+    expect(byName('browser_network_mock').readOnly).toBe(false);
+    expect(byName('browser_screencast').readOnly).toBe(false);
+    expect(byName('browser_css_styles').inputSchema.required).toEqual(['ref']);
+    expect(TOOLS.length).toBe(38);
+    expect(new Set(TOOLS.map((t) => t.name)).size).toBe(TOOLS.length);
+  });
+
+  it('keeps every extended tool strict and compatible with its old calls', () => {
+    for (const name of ['browser_emulate', 'browser_console_messages', 'browser_network_requests']) {
+      const schema = byName(name).inputSchema;
+      expect(schema.additionalProperties).toBe(false);
+      expect(schema.required ?? []).toEqual([]);
+    }
+    expect(byName('browser_console_messages').inputSchema.properties).toHaveProperty('onlyErrors');
+    expect(byName('browser_network_requests').inputSchema.properties).toHaveProperty('filter');
+    expect(NEW_TOOLS.every((n) => !CORE_TOOL_NAMES.includes(n))).toBe(true);
+  });
+
+  it('core stays exactly the 15 tools it had, and the tool lists stay within their token budgets', () => {
+    expect([...CORE_TOOL_NAMES]).toEqual([
+      'browser_tabs', 'browser_navigate', 'browser_snapshot', 'browser_read_more', 'browser_click', 'browser_type', 'browser_fill_form', 'browser_press_key',
+      'browser_scroll', 'browser_screenshot', 'browser_find', 'browser_wait_for', 'browser_secrets_list', 'browser_request_user', 'browser_done',
+    ]);
+    // Characters of tools/list: core was 14253 before the DevTools tools and grew by ~200 on purpose for the close-your-tabs guidance (browser_done closeTabs); full was 31303 and is 38855 with them.
+    // Raise the full budget on purpose when adding tools, so growth is always a visible decision.
+    expect(JSON.stringify(toolsForProfile('core')).length).toBeLessThanOrEqual(14500);
+    expect(JSON.stringify(toolsForProfile('full')).length).toBeLessThanOrEqual(40_000);
+  });
+});
+
 describe('tool profiles', () => {
   it('core is a short subset that still can read, act and page', () => {
     const core = toolsForProfile('core');

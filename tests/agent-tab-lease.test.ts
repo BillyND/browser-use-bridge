@@ -61,7 +61,7 @@ const tab = (id: number): Tab => {
   return t;
 };
 const titleOf = (tabId: number) => groups.get(tabs.get(tabId)!.groupId)?.title;
-const adopt = (agent: string, t: Tab) => agents.withClaimLock(() => agents.adopt(agent, t as chrome.tabs.Tab, true));
+const adopt = (agent: string, t: Tab, opened = false) => agents.withClaimLock(() => agents.adopt(agent, t as chrome.tabs.Tab, true, opened));
 
 beforeAll(async () => {
   installChrome();
@@ -71,6 +71,32 @@ beforeAll(async () => {
 });
 afterAll(() => vi.useRealTimers());
 beforeEach(() => vi.advanceTimersByTime(agents.LEASE_MS * 10)); // every test starts with all earlier agents expired
+
+describe('tabs an agent opened itself', () => {
+  it('counts only tabs the agent opened and still holds, and reports how long each has been idle', async () => {
+    const a = 'local:claude-code/tidy#a';
+    const b = 'local:claude-code/tidy#b';
+    await agents.touch(a);
+    await adopt(a, tab(50), true); // opened by a
+    await adopt(a, tab(51)); // one the user already had
+    expect(agents.openedBy(a, 50)).toBe(true);
+    expect(agents.openedBy(a, 51)).toBe(false);
+    expect(agents.openedBy(b, 50)).toBe(false);
+
+    expect(agents.tabIdleMs(50)).toBe(0);
+    vi.advanceTimersByTime(120_000);
+    expect(agents.tabIdleMs(50)).toBe(120_000);
+    agents.markTabUsed(50);
+    expect(agents.tabIdleMs(50)).toBe(0);
+
+    // After a's lease ran out b takes the tab over: b did not open it, so it is not b's to close.
+    vi.advanceTimersByTime(agents.LEASE_MS * 2);
+    await agents.touch(b);
+    await adopt(b, tab(50));
+    expect(agents.openedBy(a, 50)).toBe(false);
+    expect(agents.openedBy(b, 50)).toBe(false);
+  });
+});
 
 describe('tab ownership between agents', () => {
   it('refuses another agent\'s tab while its owner is active, then releases it after the lease', async () => {
@@ -154,5 +180,26 @@ describe('tab ownership between agents', () => {
     vi.advanceTimersByTime(agents.LEASE_MS + 1);
     await agents.touch('local:claude-code/sbb-dev#3');
     expect(agents.nameOf('local:claude-code/sbb-dev#3')).toBe('sbb-dev');
+  });
+  it('puts the profile label in front of the group title and retitles when it changes', async () => {
+    const { profile } = await import('../extension/src/background/state');
+    const a = 'local:claude-code/labelled#1';
+    try {
+      profile.label = 'work';
+      await agents.touch(a);
+      await adopt(a, tab(40));
+      expect(titleOf(40)).toBe('[work] labelled');
+      expect(agents.nameOf(a)).toBe('labelled'); // names the agent sees are unchanged
+
+      profile.label = 'personal';
+      await agents.retitleAll();
+      expect(titleOf(40)).toBe('[personal] labelled');
+
+      profile.label = 'default';
+      await agents.retitleAll();
+      expect(titleOf(40)).toBe('labelled');
+    } finally {
+      profile.label = 'default';
+    }
   });
 });

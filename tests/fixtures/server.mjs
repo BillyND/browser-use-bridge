@@ -47,6 +47,32 @@ r.getElementById('sb').onclick=()=>{r.getElementById('ss').textContent='Shadow O
   '/leave.html': `<!doctype html><meta charset="utf-8"><title>Unsaved editor</title><body>
 <label>Ghi chú <input id="note"></label><button onclick="document.title='Edited'">Sửa</button>
 <script>addEventListener('beforeunload', e => { e.preventDefault(); e.returnValue = ''; });</script></body>`,
+  '/console.html': `<!doctype html><meta charset="utf-8"><title>Console Page</title><body><script src="/console-app.js"></script></body>`,
+  '/css.html': `<!doctype html><html><head><meta charset="utf-8"><title>CSS Page</title>
+<link rel="stylesheet" href="/css-app.css">
+<style>
+.note { font-size: 20px; color: green; }
+.btn { background-color: rgb(1, 2, 3); }
+</style></head><body>
+<button id="go" class="btn" style="margin: 10px">Go styled</button>
+<p class="note">Ghi chú</p>
+<iframe id="cssframe" title="Khung CSS" src="/css-frame.html" width="300" height="80"></iframe>
+<div id="host"></div>
+<button id="under" style="position:fixed;left:20px;top:300px;width:120px;height:40px;background-color:rgb(9, 9, 9)">Dưới lớp phủ</button>
+<div id="cover" style="position:fixed;left:0;top:280px;width:400px;height:90px;background:rgba(255,255,255,.01);z-index:10"></div>
+<script>
+const r = document.getElementById('host').attachShadow({ mode: 'open' });
+r.innerHTML = '<style>button { color: rgb(10, 20, 30); }</style><button id="sb">Nút shadow mở</button>';
+</script></body></html>`,
+  '/css-frame.html': `<!doctype html><meta charset="utf-8"><style>.inner { color: rgb(0, 128, 0); }</style><body><button class="inner">Nút trong khung</button></body>`,
+  // Something always moving, so screencast frames keep coming.
+  '/anim.html': `<!doctype html><meta charset="utf-8"><title>Animation</title><body style="margin:0">
+<div id="box" style="width:120px;height:120px;background:#e33;position:absolute;left:0;top:60px"></div>
+<button id="go" onclick="document.body.style.background='#cde'">Đổi nền</button>
+<script>let x=0;(function f(){x=(x+7)%600;document.getElementById('box').style.left=x+'px';requestAnimationFrame(f)})()</script></body>`,
+  // Random pixels every frame: GIFs of this page are huge, which exercises the size cap.
+  '/noise.html': `<!doctype html><meta charset="utf-8"><title>Noise</title><body style="margin:0"><canvas id="c" width="1200" height="700"></canvas>
+<script>const c=document.getElementById('c'),g=c.getContext('2d'),d=g.createImageData(1200,700);(function f(){for(let i=0;i<d.data.length;i+=4){d.data[i]=Math.random()*255;d.data[i+1]=Math.random()*255;d.data[i+2]=Math.random()*255;d.data[i+3]=255}g.putImageData(d,0,0);requestAnimationFrame(f)})()</script></body>`,
   '/same.html': `<!doctype html><meta charset="utf-8"><body><button onclick="this.nextElementSibling.textContent='Cùng nguồn OK'">Nút cùng nguồn</button><span></span></body>`,
   '/cross.html': `<!doctype html><meta charset="utf-8"><body style="font-family:sans-serif">
 <h3>Form trong iframe</h3>
@@ -115,6 +141,54 @@ function serve(port, host) {
       if (pathname === '/slow.json') {
         // A request that stays in flight long enough for "network idle" waits to matter.
         setTimeout(() => res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}'), 900);
+        return;
+      }
+      if (pathname === '/api/echo' || pathname === '/api/fail') {
+        // JSON the devtools-tools tests read back: request method, headers and body.
+        const chunks = [];
+        req.on('data', (c) => chunks.push(c));
+        req.on('end', () => {
+          const payload = JSON.stringify({ method: req.method, url: req.url, headers: req.headers, body: Buffer.concat(chunks).toString('utf8') });
+          res.writeHead(pathname === '/api/fail' ? 500 : 200, { 'content-type': 'application/json', 'x-fixture': 'yes' }).end(payload);
+        });
+        return;
+      }
+      if (pathname === '/console-app.js') {
+        // Line numbers matter to the console tests: failHere throws on line 2, reportBoom logs on line 9.
+        res.writeHead(200, { 'content-type': 'text/javascript' }).end(`function failHere() {
+  throw new TypeError('x is undefined');
+}
+function middle() {
+  failHere();
+}
+function outer() {
+  middle();
+}
+function reportBoom() { console.error('boom happened'); }
+function logStuff() {
+  console.log('hello log');
+  console.warn('careful now');
+  console.info('fyi');
+  for (let i = 0; i < 3; i++) console.log('repeat me');
+}
+`);
+        return;
+      }
+      if (pathname === '/css-app.css') {
+        // Line numbers matter to the css tests: .btn on line 1, #go on line 3.
+        res.writeHead(200, { 'content-type': 'text/css' }).end(`.btn { color: rgb(255, 0, 0); padding: 4px; }
+
+#go { color: rgb(0, 0, 255); }
+`);
+        return;
+      }
+      if (pathname === '/api/big') {
+        res.writeHead(200, { 'content-type': 'text/plain' }).end(Array.from({ length: 3000 }, (_, i) => `line ${i} ${'x'.repeat(20)}`).join('\n'));
+        return;
+      }
+      if (pathname === '/img.gif') {
+        // A 1x1 transparent GIF.
+        res.writeHead(200, { 'content-type': 'image/gif' }).end(Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64'));
         return;
       }
       const body = pages[pathname === '/' ? '/index.html' : pathname];

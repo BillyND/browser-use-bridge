@@ -265,6 +265,7 @@ export function privacyPage(): string {
 <ul>
 <li>${bi('Các <b>quyền OAuth</b> (grant, token) mà bạn cấp cho client AI qua trang cho phép.', 'The <b>OAuth grants</b> (grants, tokens) you give an AI client on the consent page.')}</li>
 <li>${bi('<b>Mã thiết bị</b> ngẫu nhiên của mỗi Chrome và <b>mã kết nối</b> ghép với nó.', 'A random <b>device id</b> for each Chrome and the <b>connection code</b> paired with it.')}</li>
+<li>${bi('<b>Nhãn hồ sơ</b> ngắn mà bạn tự đặt (nếu có), chỉ để hiện trên trang cho phép.', 'The short <b>profile label</b> you choose, if any, shown only on the consent page.')}</li>
 <li>${bi('Bộ đếm số lần nhập sai mã kết nối theo địa chỉ IP, tự xoá sau 10 phút (chống dò mã).', 'A counter of wrong connection codes per IP address, deleted automatically after 10 minutes (brute-force protection).')}</li>
 </ul>
 <p>${bi('Bấm <b>Ngắt kết nối Chrome này</b> trong extension sẽ xoá mã thiết bị, mã kết nối và vô hiệu mọi quyền đã cấp cho mã đó.', 'Clicking <b>Disconnect this Chrome</b> in the extension deletes the device id and connection code and invalidates every grant made with that code.')}</p>
@@ -319,6 +320,8 @@ export interface ConsentView {
   redirectIsLoopback: boolean;
   handle: string;
   error?: string;
+  /** Second step: the code was valid; show which Chrome profile it belongs to before the grant is made. */
+  confirm?: { code: string; label?: string };
 }
 
 export function consentPage(v: ConsentView): string {
@@ -338,10 +341,19 @@ ${v.redirectIsLoopback ? `<p class="notice">${bi('Quyền sẽ gửi tới một
 <input type="hidden" name="client_domain" value="${escapeHtml(v.clientDomain ?? '')}">
 <input type="hidden" name="redirect_host" value="${escapeHtml(v.redirectHost)}">
 <input type="hidden" name="redirect_loopback" value="${v.redirectIsLoopback ? '1' : ''}">
-<label class="field"><b>${bi('Mã kết nối', 'Connection code')}</b><span class="muted">${bi('Bấm biểu tượng extension trên Chrome để xem mã.', 'Click the extension icon in Chrome to see it.')}</span>
-<input name="code" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX" autofocus></label>
+${
+      v.confirm
+        ? `<input type="hidden" name="code" value="${escapeHtml(v.confirm.code)}">
+<p class="notice">${
+            v.confirm.label
+              ? bi('Hồ sơ Chrome <b>{label}</b>', 'Chrome profile <b>{label}</b>', { label: escapeHtml(v.confirm.label) })
+              : bi('Hồ sơ Chrome này chưa có nhãn. Bạn có thể đặt tên trong popup Helmsman.', 'This Chrome profile has no label. You can name it in the Helmsman popup.')
+          }<br><span class="muted">${bi('Đây là tên do chính Chrome đó tự đặt, không phải bằng chứng danh tính. Chỉ tiếp tục nếu đúng hồ sơ bạn muốn.', 'A name chosen by that Chrome, not proof of identity. Continue only if it is the profile you mean.')}</span></p>`
+        : `<label class="field"><b>${bi('Mã kết nối', 'Connection code')}</b><span class="muted">${bi('Bấm biểu tượng extension trên Chrome để xem mã.', 'Click the extension icon in Chrome to see it.')}</span>
+<input name="code" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX" autofocus></label>`
+    }
 ${v.error ? `<p class="error" role="alert">${known(v.error)}</p>` : ''}
-<div class="row"><button class="btn" name="decision" value="approve">${bi('Cho phép', 'Allow')}</button>
+<div class="row"><button class="btn" name="decision" value="${v.confirm ? 'approve' : 'check'}">${v.confirm ? bi('Cho phép', 'Allow') : bi('Tiếp tục', 'Continue')}</button>
 <button class="btn outline" name="decision" value="deny" formnovalidate>${bi('Từ chối', 'Deny')}</button></div>
 </form></div>`,
   );

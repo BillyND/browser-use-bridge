@@ -1,5 +1,6 @@
 // Persistent and session state of the background worker, plus the popup snapshot.
 
+import { DEFAULT_LABEL, normalizeLabel, parseInstance } from '../../../shared/profile-label';
 import type { ActivityEntry, ConnectionStatus, PopupState } from '../messages';
 
 declare const __GATEWAY_URL__: string;
@@ -63,6 +64,36 @@ export const localLoaded: Promise<void> = Promise.resolve().then(() => {
   state.local.enabled = true;
 });
 
+/** This Chrome profile's label and install id (see shared/profile-label.ts). Storage is per Chrome profile. */
+export const profile = { label: DEFAULT_LABEL, instance: '' };
+
+/** Resolves once the label and install id are read (or created); connecting must wait for it, or a restarted worker would announce itself as "default". */
+export const labelLoaded: Promise<void> = (async () => {
+  try {
+    const stored = (await chrome.storage.local.get(['profileLabel', 'instanceId'])) as { profileLabel?: string; instanceId?: string };
+    profile.label = normalizeLabel(stored.profileLabel);
+    let instance = parseInstance(stored.instanceId);
+    if (!instance) {
+      instance = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => (b % 36).toString(36)).join('');
+      await chrome.storage.local.set({ instanceId: instance });
+    }
+    profile.instance = instance;
+  } catch {
+    // Storage unavailable: keep the default label with a throwaway id for this run.
+    profile.instance ||= Math.random().toString(36).slice(2, 12);
+  }
+})();
+
+export async function setProfileLabel(label: string): Promise<boolean> {
+  await labelLoaded;
+  const next = normalizeLabel(label);
+  if (next === profile.label) return false;
+  profile.label = next;
+  await chrome.storage.local.set({ profileLabel: next });
+  notify();
+  return true;
+}
+
 export async function setLocalEnabled(enabled: boolean): Promise<void> {
   state.local.enabled = enabled;
   await chrome.storage.local.set({ localMode: enabled });
@@ -105,7 +136,7 @@ export function clearActivity(): Promise<void> {
 }
 
 export async function popupState(): Promise<Omit<PopupState, 'pending'>> {
-  await Promise.all([pausedLoaded, localLoaded]);
+  await Promise.all([pausedLoaded, localLoaded, labelLoaded]);
   const [account, { log }] = await Promise.all([getAccount(), chrome.storage.local.get('log')]);
   return {
     status: account ? state.status : state.status === 'not-allowed' ? 'not-allowed' : 'signed-out',
@@ -116,6 +147,7 @@ export async function popupState(): Promise<Omit<PopupState, 'pending'>> {
     log: ((log as ActivityEntry[] | undefined) ?? []).slice(0, 20),
     lastError: state.lastError,
     local: { enabled: state.local.enabled, status: state.local.status, port: LOCAL_PORT },
+    label: profile.label,
   };
 }
 

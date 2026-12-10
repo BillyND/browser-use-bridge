@@ -12,6 +12,8 @@ import {
   type HubToExtension,
   PING,
   PING_INTERVAL_MS,
+  CLOSE_LABEL_IN_USE,
+  CLOSE_REPLACED,
 } from '../../../shared/protocol';
 import type { ConnectionStatus } from '../messages';
 
@@ -21,7 +23,7 @@ export type CallMessage = Extract<HubToExtension, { type: 'call' }>;
 
 export interface EndpointConfig {
   /** Resolves the socket to open, or the status to show instead when connecting is not possible or wanted. */
-  open(failures: number): Promise<{ url: string; protocols: string[] } | { status: ConnectionStatus; error?: string }>;
+  open(failures: number): Promise<{ url: string; protocols: string[]; hello?: { label: string; instance: string } } | { status: ConnectionStatus; error?: string }>;
   /** Milliseconds to wait before the next attempt after `failures` consecutive failures. */
   retryMs(failures: number): number;
   setStatus(status: ConnectionStatus, error?: string): void;
@@ -84,15 +86,17 @@ export class Endpoint {
       this.cfg.setStatus(target.status, target.error);
       return;
     }
-    this.cfg.setStatus('connecting');
+    // While another profile holds our label the status stays "label in use" instead of flickering on every retry.
+    if (this.cfg.status() !== 'label-in-use') this.cfg.setStatus('connecting');
     this.cleanup();
     const socket = new WebSocket(target.url, target.protocols);
     this.ws = socket;
 
     socket.onopen = () => {
       this.failures = 0;
-      this.cfg.setStatus('connected');
-      this.send({ type: 'status', version: chrome.runtime.getManifest().version, userAgent: navigator.userAgent });
+      // After a "label in use" refusal the hub's `hello` (sent only to an accepted profile) confirms the connection.
+      if (this.cfg.status() !== 'label-in-use') this.cfg.setStatus('connected');
+      this.send({ type: 'status', version: chrome.runtime.getManifest().version, userAgent: navigator.userAgent, ...target.hello });
       this.heartbeat = setInterval(() => {
         if (socket.readyState !== WebSocket.OPEN) return;
         socket.send(PING);
@@ -118,15 +122,23 @@ export class Endpoint {
       } catch {
         return;
       }
-      if (msg.type === 'call') this.onCall?.(msg);
+      if (msg.type === 'hello') {
+        if (this.cfg.status() === 'label-in-use') this.cfg.setStatus('connected');
+      } else if (msg.type === 'call') this.onCall?.(msg);
       else if (msg.type === 'cancel') this.onCancel?.(msg.id);
     };
 
     socket.onclose = (event) => {
       if (this.ws !== socket) return;
       this.cleanup();
-      if (event.code === 4000) {
+      if (event.code === CLOSE_REPLACED) {
         this.cfg.setStatus('replaced', 'replaced');
+        return;
+      }
+      if (event.code === CLOSE_LABEL_IN_USE) {
+        // Another profile holds this label: say so, and keep trying (it may be closed or renamed soon).
+        this.cfg.setStatus('label-in-use');
+        this.scheduleRetry();
         return;
       }
       this.cfg.setStatus('connecting');

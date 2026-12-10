@@ -316,6 +316,25 @@ test.describe('secrets vault', () => {
     await run('browser_evaluate', { script: 'console.log("typed:", document.getElementById("name").value); console.error(document.getElementById("name").value); return 1' });
     await run('browser_console_messages');
     await run('browser_network_requests');
+    // The DevTools-style tools: network detail, console detail, css styles and the mock note never show it either.
+    await run('browser_evaluate', {
+      script: `const v = document.getElementById("name").value; await fetch("/api/echo?q=" + encodeURIComponent(v), { method: "POST", headers: { "X-Token": v }, body: v }).then((r) => r.text()); console.warn("warn " + v); return 1`,
+    });
+    const netList = await run('browser_network_requests', { filter: '/api/echo' });
+    await run('browser_network_requests', { id: /^(r\d+) /m.exec(netList.text)![1], include: ['headers', 'body', 'timing'], showSensitiveHeaders: true });
+    const consoleList = await run('browser_console_messages', { stack: true });
+    await run('browser_console_messages', { id: /^(c\d+) .*warn/m.exec(consoleList.text)![1] });
+    await run('browser_console_messages', { types: ['warn'], stack: true });
+    await run('browser_css_styles', { ref: refOf(snap.text, 'Họ tên', 'textbox') });
+    // A mock rule whose pattern holds the secret is echoed back redacted, in the note outside the envelope too.
+    const mocked = await sealedCall('browser_network_mock', { action: 'add', urlPattern: `*${SECRET}*`, delayMs: 100 });
+    outputs.push(mocked.text);
+    expect(mocked.isError, mocked.text).toBeFalsy();
+    const withNote = await sealedCall('browser_snapshot', { interactiveOnly: true });
+    expect(withNote.text).toContain('Mocks active on this tab');
+    outputs.push(withNote.text);
+    outputs.push((await sealedCall('browser_network_mock', { action: 'list' })).text);
+    outputs.push((await sealedCall('browser_network_mock', { action: 'clear' })).text);
     await run('browser_click', { ref: refOf(snap.text, 'Tăng', 'button') });
     // A page that echoes the secret into the URL does not leak it through the header either.
     await page.evaluate((v) => history.replaceState(null, '', `/index.html?pw=${encodeURIComponent(v)}`), SECRET);

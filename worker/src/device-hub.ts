@@ -7,6 +7,7 @@ import type { HubToExtension } from '../../shared/protocol';
 import { PROTOCOL } from '../../shared/protocol';
 import { type CallResult, errorResult, parseExtensionMessage, Relay } from '../../shared/relay';
 import type { Env } from './env';
+import { parseLabelStrict } from '../../shared/profile-label';
 import { isActiveDevice } from './pairing';
 
 export const DISCONNECTED = 'This Chrome was disconnected from Helmsman. Tell the user to reconnect: click the Helmsman icon in Chrome, press Connect, then remove and re-add the Helmsman connector with the new code.';
@@ -18,6 +19,8 @@ interface SocketInfo {
   connectedAt: number;
   version?: string;
   userAgent?: string;
+  /** The profile label the extension reported (informational; the consent page reads the KV copy). */
+  label?: string;
 }
 
 export class DeviceHub extends DurableObject<Env> {
@@ -110,7 +113,7 @@ export class DeviceHub extends DurableObject<Env> {
     if (!msg) return;
     if (msg.type === 'status') {
       const info = ws.deserializeAttachment() as SocketInfo;
-      ws.serializeAttachment({ ...info, version: msg.version, userAgent: msg.userAgent });
+      ws.serializeAttachment({ ...info, version: msg.version, userAgent: msg.userAgent, label: parseLabelStrict(msg.label) });
       return;
     }
     this.relay.receive(msg);

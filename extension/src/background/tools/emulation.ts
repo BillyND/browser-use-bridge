@@ -1,8 +1,9 @@
-// browser_emulate: device size, user agent, colour scheme, timezone and network conditions of one tab.
+// browser_emulate: device size, user agent, colour scheme and other media features, timezone, CPU, geolocation, headers and network conditions of one tab.
 
 import { pinSession, send } from '../cdp';
 import { pageHeader, prepareTab } from './tab';
 import { tabTool, text, ToolError } from './types';
+import { checkCpuThrottling, checkExtraHeaders, mediaFeatures, parseGeolocation, type MediaKey } from './emulation-params';
 
 interface Device {
   width: number;
@@ -38,6 +39,10 @@ const NETWORKS: Record<string, { latency: number; down: number; up: number }> = 
 const active = new Map<number, Map<string, string>>();
 chrome.tabs.onRemoved.addListener((tabId) => active.delete(tabId));
 
+/** Media feature values per tab (set ones only); setEmulatedMedia replaces the full list, so every call sends all of them. */
+const media = new Map<number, Partial<Record<MediaKey, string>>>();
+chrome.tabs.onRemoved.addListener((tabId) => media.delete(tabId));
+
 const describeState = (tabId: number) => {
   const state = active.get(tabId);
   return state?.size ? [...state].map(([k, v]) => `${k}: ${v}`).join('; ') : 'none (normal browsing)';
@@ -49,12 +54,17 @@ async function reset(tabId: number) {
     send(tabId, 'Emulation.setTouchEmulationEnabled', { enabled: false }),
     send(tabId, 'Emulation.setUserAgentOverride', { userAgent: '' }),
     // Chrome may keep a colour-scheme override after this; set "light" or "dark" explicitly to be sure.
-    send(tabId, 'Emulation.setEmulatedMedia', { media: '', features: [{ name: 'prefers-color-scheme', value: '' }] }),
+    send(tabId, 'Emulation.setEmulatedMedia', { media: '', features: mediaFeatures({}) }),
     // Chrome rejects an empty override when none was set.
     active.get(tabId)?.has('timezone') ? send(tabId, 'Emulation.setTimezoneOverride', { timezoneId: '' }).catch(() => {}) : undefined,
     send(tabId, 'Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }),
+    // Chrome rejects clearing a geolocation / throttling / headers that were never set, so only undo what this tab carries.
+    active.get(tabId)?.has('cpu') ? send(tabId, 'Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {}) : undefined,
+    active.get(tabId)?.has('geolocation') ? send(tabId, 'Emulation.clearGeolocationOverride').catch(() => {}) : undefined,
+    active.get(tabId)?.has('headers') ? send(tabId, 'Network.setExtraHTTPHeaders', { headers: {} }).catch(() => {}) : undefined,
   ]);
   active.delete(tabId);
+  media.delete(tabId);
   pinSession(tabId, false);
 }
 
@@ -94,10 +104,55 @@ export const emulationTools = {
       await send(tabId, 'Emulation.setUserAgentOverride', { userAgent: String(userAgent) });
       state.set('userAgent', String(userAgent).slice(0, 60));
     }
-    if (args.colorScheme) {
-      const scheme = String(args.colorScheme);
-      await send(tabId, 'Emulation.setEmulatedMedia', { media: '', features: [{ name: 'prefers-color-scheme', value: scheme === 'none' ? '' : scheme }] });
-      scheme === 'none' ? state.delete('colorScheme') : state.set('colorScheme', scheme);
+    const mediaArgs: [MediaKey, unknown, string[]][] = [
+      ['colorScheme', args.colorScheme, ['light', 'dark', 'none']],
+      ['reducedMotion', args.reducedMotion, ['reduce', 'no-preference', 'none']],
+      ['forcedColors', args.forcedColors, ['active', 'none']],
+      ['contrast', args.contrast, ['more', 'less', 'no-preference', 'none']],
+    ];
+    if (mediaArgs.some(([, v]) => v !== undefined)) {
+      const values = media.get(tabId) ?? {};
+      for (const [key, v, allowed] of mediaArgs) {
+        if (v === undefined) continue;
+        if (!allowed.includes(String(v))) throw new ToolError(`${key} must be one of ${allowed.join(', ')}.`);
+        if (v === 'none') {
+          delete values[key];
+          state.delete(key);
+        } else {
+          values[key] = String(v);
+          state.set(key, String(v));
+        }
+      }
+      await send(tabId, 'Emulation.setEmulatedMedia', { media: '', features: mediaFeatures(values) });
+      media.set(tabId, values);
+    }
+    if (args.cpuThrottling !== undefined) {
+      const problem = checkCpuThrottling(args.cpuThrottling);
+      if (problem) throw new ToolError(problem);
+      const rate = args.cpuThrottling as number;
+      await send(tabId, 'Emulation.setCPUThrottlingRate', { rate });
+      rate === 1 ? state.delete('cpu') : state.set('cpu', `${rate}x slowdown`);
+    }
+    if (args.geolocation !== undefined) {
+      const raw = String(args.geolocation);
+      if (raw === 'none') {
+        if (state.has('geolocation')) await send(tabId, 'Emulation.clearGeolocationOverride');
+        state.delete('geolocation');
+      } else {
+        const geo = parseGeolocation(raw);
+        if (typeof geo === 'string') throw new ToolError(geo);
+        await send(tabId, 'Emulation.setGeolocationOverride', { ...geo, accuracy: 100 });
+        state.set('geolocation', `${geo.latitude},${geo.longitude}`);
+      }
+    }
+    if (args.extraHeaders !== undefined) {
+      const problem = checkExtraHeaders(args.extraHeaders);
+      if (problem) throw new ToolError(problem);
+      const headers = args.extraHeaders as Record<string, string>;
+      await send(tabId, 'Network.setExtraHTTPHeaders', { headers });
+      // Values may hold tokens, so the state line lists names only.
+      const names = Object.keys(headers);
+      names.length ? state.set('headers', `${names.join(', ')} (values hidden)`) : state.delete('headers');
     }
     if (args.timezone) {
       await send(tabId, 'Emulation.setTimezoneOverride', { timezoneId: String(args.timezone) });

@@ -103,6 +103,7 @@ export type RuntimeMessage =
   | { type: 'logout' }
   | { type: 'reconnect' }
   | { type: 'set-local'; enabled: boolean }
+  | { type: 'set-label'; label: string }
   | { type: 'get-state' }
   | { type: 'approval-decision'; id: string; choice: Choice }
   | { type: 'clear-log' }
@@ -123,7 +124,7 @@ export interface ActivityEntry {
   approval?: 'approved' | 'declined' | 'timeout';
 }
 
-export type ConnectionStatus = 'signed-out' | 'connecting' | 'connected' | 'offline' | 'replaced' | 'not-allowed' | 'off';
+export type ConnectionStatus = 'signed-out' | 'connecting' | 'connected' | 'offline' | 'replaced' | 'not-allowed' | 'off' | 'label-in-use';
 
 export interface PopupState {
   status: ConnectionStatus;
@@ -135,6 +136,8 @@ export interface PopupState {
   lastError?: string;
   /** Local mode: connection to an MCP server running on this machine. `connecting` means waiting for it to start. */
   local: { enabled: boolean; status: ConnectionStatus; port: number };
+  /** This Chrome profile's label ("default" until the user sets one). */
+  label: string;
   /** Handback prompts waiting for the user (the popup answers them when the page can't show one). */
   pending: PromptSpec[];
 }
